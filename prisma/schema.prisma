@@ -43,6 +43,7 @@ enum OrderStatus {
 enum PaymentStatus {
   UNPAID
   PENDING
+  PENDING_VERIFICATION
   AUTHORIZED
   PAID
   FAILED
@@ -78,6 +79,7 @@ enum PaymentProvider {
   CASH_ON_DELIVERY
   MANUAL
   SSLCOMMERZ
+  BKASH
   STRIPE
 }
 
@@ -696,3 +698,5 @@ model PasswordResetToken {
   @@index([userId, expiresAt])
   @@map("password_reset_tokens")
 }
+
+

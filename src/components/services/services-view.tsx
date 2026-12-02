@@ -93,22 +93,6 @@ const servicesList: ServiceItem[] = [
     inquirySubject: "Plant Repotting Inquiry",
   },
   {
-    id: "monthly-maintenance",
-    title: "Monthly Plant Maintenance & Care",
-    bengaliTitle: "মাসিক গাছ পরিচর্যা সেবা",
-    icon: CalendarCheck,
-    description: "বাসাবাড়ির বাগানের দীর্ঘমেয়াদী যত্ন। অভিজ্ঞ মালী দ্বারা প্রতি মাসে নিয়মিত পরিচর্যা ও পুষ্টি প্রদান।",
-    includes: [
-      "মাসে ২-৪ দিন অভিজ্ঞ মালী পরিদর্শন",
-      "মাটি কোপানো, পাতা ছাঁটাই ও পরিষ্কার করা",
-      "নিয়মিত জৈব সার ও নিম তেল প্রয়োগ",
-      "গাছের স্থায়িত্ব নিশ্চিত করা",
-    ],
-    startingPrice: "BDT 2,500 / month",
-    duration: "Ongoing",
-    inquirySubject: "Monthly Plant Maintenance Inquiry",
-  },
-  {
     id: "corporate-care",
     title: "Corporate & Office Plant Care",
     bengaliTitle: "কর্পোরেট ও অফিস গ্রীন সার্ভিস",

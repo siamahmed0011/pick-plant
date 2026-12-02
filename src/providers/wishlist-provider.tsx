@@ -18,12 +18,10 @@ const serverSnapshot: Product[] = [];
 let cachedRaw: string | null | undefined;
 let cachedItems: Product[] = serverSnapshot;
 
-const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 function isValidWishlistItem(item: unknown): item is Product {
   if (!item || typeof item !== "object") return false;
   const i = item as Record<string, unknown>;
-  return typeof i.id === "string" && UUID_REGEX.test(i.id);
+  return typeof i.id === "string" && i.id.trim().length > 0 && typeof i.name === "string";
 }
 
 function getSnapshot() {

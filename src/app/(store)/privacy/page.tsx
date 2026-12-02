@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Container } from "@/components/shared/container";
+import { getStoreSettings } from "@/lib/admin/settings-service";
 
 export const metadata: Metadata = {
   title: "Privacy Policy",
@@ -10,7 +11,8 @@ export const metadata: Metadata = {
   },
 };
 
-export default function PrivacyPolicyPage() {
+export default async function PrivacyPolicyPage() {
+  const settings = await getStoreSettings();
   return (
     <main className="py-10 sm:py-16 bg-[#F7F8F5] min-h-[calc(100vh-14rem)]">
       <Container>
@@ -134,10 +136,10 @@ export default function PrivacyPolicyPage() {
               <p>
                 To exercise any of these rights, please contact us at{" "}
                 <a
-                  href="mailto:support@pickplant.com"
+                  href={`mailto:${settings.supportEmail}`}
                   className="font-semibold text-[#1E5A3A] hover:underline"
                 >
-                  support@pickplant.com
+                  {settings.supportEmail}
                 </a>
                 .
               </p>
@@ -169,19 +171,19 @@ export default function PrivacyPolicyPage() {
               </p>
               <address className="not-italic mt-3 space-y-1 text-sm">
                 <p>
-                  <strong>Pick Plant</strong>
+                  <strong>{settings.storeName || "Pick Plant"}</strong>
                 </p>
-                <p>House 42, Road 11, Block D, Banani, Dhaka-1213, Bangladesh</p>
+                <p>{settings.storeAddress}</p>
                 <p>
                   Email:{" "}
                   <a
-                    href="mailto:support@pickplant.com"
+                    href={`mailto:${settings.supportEmail}`}
                     className="font-semibold text-[#1E5A3A] hover:underline"
                   >
-                    support@pickplant.com
+                    {settings.supportEmail}
                   </a>
                 </p>
-                <p>Phone: +880 1700-000000</p>
+                <p>Phone: {settings.supportPhone}</p>
               </address>
             </Section>
           </div>

@@ -73,6 +73,7 @@ type PaymentTransactionItem = {
   currency: string;
   transactionId: string | null;
   providerReference: string | null;
+  rawMetadataJson?: string | null;
   failureReason: string | null;
   createdAt: Date | string;
 };
@@ -145,6 +146,7 @@ function getPaymentStatusStyle(status: PaymentStatus) {
   switch (status) {
     case PaymentStatus.PAID:
       return "bg-emerald-50 text-emerald-800 border border-emerald-200";
+    case PaymentStatus.PENDING_VERIFICATION:
     case PaymentStatus.PENDING:
       return "bg-amber-50 text-amber-800 border border-amber-200";
     case PaymentStatus.UNPAID:
@@ -812,6 +814,21 @@ export function AdminOrderDetailView({ order }: { order: AdminOrderDetails }) {
                       <dd className="font-mono font-semibold mt-0.5 break-all">{tx.providerReference}</dd>
                     </div>
                   )}
+                  {(() => {
+                    if (!tx.rawMetadataJson) return null;
+                    try {
+                      const meta = JSON.parse(tx.rawMetadataJson) as { senderNumber?: string | null };
+                      if (!meta.senderNumber) return null;
+                      return (
+                        <div>
+                          <dt className="text-[var(--muted)]">Sender Number</dt>
+                          <dd className="font-mono font-semibold mt-0.5 break-all">{meta.senderNumber}</dd>
+                        </div>
+                      );
+                    } catch {
+                      return null;
+                    }
+                  })()}
                 </dl>
 
                 {tx.failureReason && (

@@ -43,9 +43,16 @@ export type CashMemoOrder = {
 export function OrderCashMemo({
   order,
   backUrl = "/account/orders",
+  settings,
 }: {
   order: CashMemoOrder;
   backUrl?: string;
+  settings?: {
+    storeName?: string;
+    supportEmail?: string;
+    supportPhone?: string;
+    storeAddress?: string;
+  };
 }) {
   const memoRef = useRef<HTMLDivElement>(null);
   const [isDownloading, setIsDownloading] = useState(false);
@@ -136,14 +143,18 @@ export function OrderCashMemo({
                 🌱
               </span>
               <span className="text-2xl font-extrabold tracking-tight text-emerald-900">
-                Pick Plant
+                {settings?.storeName || "Pick Plant"}
               </span>
             </div>
             <p className="text-xs text-slate-500 mt-1">
               Green Life · Natural Plants & Gardening
             </p>
-            <p className="text-xs text-slate-500">Dhaka, Bangladesh · 01700-000000</p>
-            <p className="text-xs text-slate-500">support@pickplant.com · pickplant.com</p>
+            <p className="text-xs text-slate-500">
+              {settings?.storeAddress || "Mirpur 2, Dhaka, Bangladesh"} · {settings?.supportPhone || "01608136887"}
+            </p>
+            <p className="text-xs text-slate-500">
+              {settings?.supportEmail || "pickplant@gmail.com"} · pickplant.com
+            </p>
           </div>
 
           <div className="text-left sm:text-right">

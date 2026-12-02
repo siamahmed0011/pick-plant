@@ -7,6 +7,7 @@ import {
 } from "node:crypto";
 import { cookies } from "next/headers";
 import { CartStatus } from "@/generated/prisma/enums";
+import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 
 const CHECKOUT_COOKIE_NAME = "pick-plant-checkout";
@@ -75,23 +76,106 @@ async function setCheckoutCookie(key: string, expiresAt: Date) {
   );
 }
 
-export async function prepareCheckoutIdempotency(userId?: string) {
+async function tryClaimIdempotencyCart(
+  candidateKey: string,
+  userId: string | undefined,
+): Promise<{ key: string; expiresAt: Date } | null> {
+  const now = new Date();
+  const existingCart = await prisma.cart.findUnique({
+    where: { id: candidateKey },
+    select: { id: true, userId: true, status: true, expiresAt: true },
+  });
+
+  if (existingCart) {
+    const ownedByCurrentActor = existingCart.userId === (userId ?? null);
+    const isUnexpiredOrConverted =
+      existingCart.status === CartStatus.CONVERTED ||
+      Boolean(existingCart.expiresAt && existingCart.expiresAt > now);
+
+    if (ownedByCurrentActor && isUnexpiredOrConverted) {
+      return {
+        key: existingCart.id,
+        expiresAt:
+          existingCart.expiresAt && existingCart.expiresAt > now
+            ? existingCart.expiresAt
+            : new Date(Date.now() + CHECKOUT_KEY_TTL_SECONDS * 1000),
+      };
+    }
+
+    return null;
+  }
+
+  const expiresAt = new Date(Date.now() + CHECKOUT_KEY_TTL_SECONDS * 1000);
+  try {
+    await prisma.cart.create({
+      data: {
+        id: candidateKey,
+        userId: userId ?? null,
+        sessionKey: `checkout:${candidateKey}`,
+        status: CartStatus.ACTIVE,
+        expiresAt,
+      },
+    });
+    return { key: candidateKey, expiresAt };
+  } catch (error) {
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === "P2002"
+    ) {
+      const concurrentCart = await prisma.cart.findUnique({
+        where: { id: candidateKey },
+        select: { id: true, userId: true, status: true, expiresAt: true },
+      });
+      if (
+        concurrentCart &&
+        concurrentCart.userId === (userId ?? null) &&
+        (concurrentCart.status === CartStatus.CONVERTED ||
+          (concurrentCart.expiresAt && concurrentCart.expiresAt > new Date()))
+      ) {
+        return {
+          key: concurrentCart.id,
+          expiresAt:
+            concurrentCart.expiresAt ??
+            new Date(Date.now() + CHECKOUT_KEY_TTL_SECONDS * 1000),
+        };
+      }
+    }
+    throw error;
+  }
+}
+
+export async function prepareCheckoutIdempotency(
+  userId?: string,
+  preferredKey?: string | null,
+) {
   const cookieStore = await cookies();
   const token = verifiedToken(cookieStore.get(CHECKOUT_COOKIE_NAME)?.value);
+  const validPreferredKey =
+    preferredKey && UUID_PATTERN.test(preferredKey) ? preferredKey : null;
 
   if (token) {
     const existingCart = await prisma.cart.findUnique({
       where: { id: token.key },
-      select: { id: true, userId: true, expiresAt: true },
+      select: { id: true, userId: true, status: true, expiresAt: true },
     });
 
-    if (
-      existingCart &&
-      existingCart.userId === (userId ?? null) &&
-      existingCart.expiresAt &&
-      existingCart.expiresAt > new Date()
-    ) {
+    const isSameUser = existingCart?.userId === (userId ?? null);
+    const isUnexpired = Boolean(existingCart?.expiresAt && existingCart.expiresAt > new Date());
+    const shouldStartNewIntent =
+      validPreferredKey &&
+      validPreferredKey !== token.key &&
+      existingCart?.status === CartStatus.CONVERTED;
+
+    if (existingCart && isSameUser && isUnexpired && !shouldStartNewIntent) {
       return token.key;
+    }
+  }
+
+  if (validPreferredKey) {
+    const claimed = await tryClaimIdempotencyCart(validPreferredKey, userId);
+    if (claimed) {
+      await setCheckoutCookie(claimed.key, claimed.expiresAt);
+      return claimed.key;
     }
   }
 
@@ -110,6 +194,35 @@ export async function prepareCheckoutIdempotency(userId?: string) {
   await setCheckoutCookie(key, expiresAt);
 
   return key;
+}
+
+export async function resolveCheckoutIdempotencyKey(
+  userId?: string,
+  preferredKey?: string | null,
+) {
+  try {
+    const cookieKey = await requireCheckoutIdempotency();
+    const validPreferredKey =
+      preferredKey && UUID_PATTERN.test(preferredKey) ? preferredKey : null;
+
+    if (validPreferredKey && validPreferredKey !== cookieKey) {
+      const existingCookieCart = await prisma.cart.findUnique({
+        where: { id: cookieKey },
+        select: { status: true, userId: true },
+      });
+      if (
+        !existingCookieCart ||
+        existingCookieCart.userId !== (userId ?? null) ||
+        existingCookieCart.status === CartStatus.CONVERTED
+      ) {
+        return await prepareCheckoutIdempotency(userId, validPreferredKey);
+      }
+    }
+
+    return cookieKey;
+  } catch {
+    return prepareCheckoutIdempotency(userId, preferredKey);
+  }
 }
 
 export async function requireCheckoutIdempotency() {

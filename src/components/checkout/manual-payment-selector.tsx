@@ -8,26 +8,36 @@ import { formatCurrency } from "@/lib/formatters";
 type Props = {
   selectedChannel: MobileBankingChannelId;
   onSelectChannel: (channel: MobileBankingChannelId) => void;
+  senderNumber: string;
+  onChangeSenderNumber: (sender: string) => void;
   transactionRef: string;
   onChangeTransactionRef: (ref: string) => void;
   grandTotal: number;
+  senderError?: string;
   error?: string;
 };
 
 export function ManualPaymentSelector({
   selectedChannel,
   onSelectChannel,
+  senderNumber,
+  onChangeSenderNumber,
   transactionRef,
   onChangeTransactionRef,
   grandTotal,
+  senderError,
   error,
 }: Props) {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
-  const handleCopy = (text: string, key: string) => {
-    navigator.clipboard.writeText(text);
-    setCopiedKey(key);
-    setTimeout(() => setCopiedKey(null), 2500);
+  const handleCopy = async (text: string, key: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedKey(key);
+      setTimeout(() => setCopiedKey(null), 2500);
+    } catch {
+      // Clipboard access can be unavailable in restricted contexts.
+    }
   };
 
   const channel = PAYMENT_CHANNELS[selectedChannel] || PAYMENT_CHANNELS["bKash"];
@@ -94,7 +104,7 @@ export function ManualPaymentSelector({
               Send the exact order amount using the personal number / account details below.
             </p>
           </div>
-          <div className="text-right">
+          <div className="sm:text-right">
             <span className="text-xs text-[#66746A] font-semibold block">Exact Payable Amount</span>
             <span className="text-lg font-extrabold text-[#1E5A3A]">
               {formatCurrency(grandTotal)}
@@ -107,7 +117,7 @@ export function ManualPaymentSelector({
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-[#DDE7DD] bg-white p-4">
             <div>
               <span className="text-xs font-bold uppercase tracking-wider text-[#66746A]">
-                Personal Mobile Number
+                Personal {channel.name} Number
               </span>
               <p className="text-xl font-bold font-mono text-[#1F2D22] tracking-wider mt-0.5">
                 {channel.number}
@@ -145,16 +155,24 @@ export function ManualPaymentSelector({
               </div>
               <div>
                 <span className="font-semibold text-[#66746A] block">Account Number</span>
-                <div className="flex items-center gap-2 mt-0.5">
+                <div className="flex flex-wrap items-center gap-2 mt-0.5">
                   <span className="font-bold font-mono text-sm text-[#1F2D22]">
                     {channel.bankDetails.accountNumber}
                   </span>
                   <button
                     type="button"
                     onClick={() => handleCopy(channel.bankDetails!.accountNumber, "acc")}
-                    className="inline-flex items-center gap-1 text-[11px] font-bold text-[#1E5A3A] hover:underline"
+                    className="inline-flex items-center gap-1 rounded-md border border-[#DDE7DD] bg-[#EEF5F0] px-2.5 py-1 text-[11px] font-bold text-[#1E5A3A] transition hover:bg-[#1E5A3A] hover:text-white"
                   >
-                    {copiedKey === "acc" ? <Check size={12} /> : <Copy size={12} />}
+                    {copiedKey === "acc" ? (
+                      <>
+                        <Check size={12} /> Copied!
+                      </>
+                    ) : (
+                      <>
+                        <Copy size={12} /> Copy Account
+                      </>
+                    )}
                   </button>
                 </div>
               </div>
@@ -192,31 +210,66 @@ export function ManualPaymentSelector({
         <div className="flex items-center gap-2 rounded-lg bg-emerald-50 border border-emerald-200 p-2.5 text-[11px] font-semibold text-emerald-800">
           <ShieldAlert size={15} className="shrink-0 text-emerald-600" />
           <span>
-            Pick Plant will never ask for your PIN, OTP, or wallet password. Only submit your transaction ID reference below.
+            Pick Plant will never ask for your PIN, OTP, or wallet password. Only submit your sender number and transaction ID below.
           </span>
         </div>
 
-        {/* Transaction ID Input Field */}
-        <div className="space-y-1.5 pt-2 border-t border-[#DDE7DD]">
-          <label className="block text-xs font-bold text-[#1F2D22]">
-            Transaction ID / Reference Number <span className="text-rose-600">*</span>
-          </label>
-          <input
-            type="text"
-            value={transactionRef}
-            onChange={(e) => onChangeTransactionRef(e.target.value.toUpperCase())}
-            placeholder="e.g. 9B87A6C5 or TR098231"
-            className={`w-full rounded-xl border bg-white px-4 py-2.5 font-mono text-sm font-bold uppercase tracking-wider text-[#1F2D22] focus:outline-none ${
-              error ? "border-rose-500 focus:border-rose-600" : "border-[#DDE7DD] focus:border-[#1E5A3A]"
-            }`}
-            required
-          />
-          {error && (
-            <p className="text-xs font-bold text-rose-600 mt-1">{error}</p>
-          )}
-          <p className="text-[11px] text-[#66746A]">
-            Enter the confirmation Transaction ID received in your SMS or app after completing Send Money.
-          </p>
+        {/* Sender Number & Transaction ID Inputs */}
+        <div className="grid gap-4 pt-2 border-t border-[#DDE7DD] sm:grid-cols-2">
+          <div className="space-y-1.5">
+            <label htmlFor="manualSenderNumber" className="block text-xs font-bold text-[#1F2D22]">
+              {channel.type === "mobile"
+                ? `Sender ${channel.name} Number`
+                : "Sender Mobile Number"}{" "}
+              <span className="text-rose-600">*</span>
+            </label>
+            <input
+              id="manualSenderNumber"
+              name="manualSenderNumber"
+              type="tel"
+              value={senderNumber}
+              onChange={(e) => onChangeSenderNumber(e.target.value)}
+              placeholder="01712345678"
+              className={`w-full rounded-xl border bg-white px-4 py-2.5 font-mono text-sm font-semibold text-[#1F2D22] focus:outline-none ${
+                senderError
+                  ? "border-rose-500 focus:border-rose-600"
+                  : "border-[#DDE7DD] focus:border-[#1E5A3A]"
+              }`}
+              required
+            />
+            {senderError && (
+              <p className="text-xs font-bold text-rose-600 mt-1">{senderError}</p>
+            )}
+            <p className="text-[11px] text-[#66746A]">
+              11-digit BD mobile number used for this payment (e.g. 01712345678).
+            </p>
+          </div>
+
+          <div className="space-y-1.5">
+            <label htmlFor="manualTransactionRef" className="block text-xs font-bold text-[#1F2D22]">
+              Transaction ID (TrxID) <span className="text-rose-600">*</span>
+            </label>
+            <input
+              id="manualTransactionRef"
+              name="manualTransactionRef"
+              type="text"
+              value={transactionRef}
+              onChange={(e) => onChangeTransactionRef(e.target.value.toUpperCase())}
+              placeholder="e.g. 9B87A6C5 or TR098231"
+              className={`w-full rounded-xl border bg-white px-4 py-2.5 font-mono text-sm font-bold uppercase tracking-wider text-[#1F2D22] focus:outline-none ${
+                error
+                  ? "border-rose-500 focus:border-rose-600"
+                  : "border-[#DDE7DD] focus:border-[#1E5A3A]"
+              }`}
+              required
+            />
+            {error && (
+              <p className="text-xs font-bold text-rose-600 mt-1">{error}</p>
+            )}
+            <p className="text-[11px] text-[#66746A]">
+              Enter the confirmation TrxID received in your SMS or app after Send Money.
+            </p>
+          </div>
         </div>
       </div>
     </div>

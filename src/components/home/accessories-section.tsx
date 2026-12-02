@@ -12,11 +12,11 @@ export function AccessoriesSection() {
           title="Pots & Gardening Essentials"
           description="গাছের সৌন্দর্য ও সঠিক যত্নের জন্য প্রয়োজনীয় টব এবং সরঞ্জাম।"
         />
-        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-2 gap-2.5 sm:gap-5 lg:grid-cols-4">
           {accessories.map((item) => (
             <Link
               href={`/categories/${item.categorySlug}`}
-              className="group surface overflow-hidden"
+              className="group surface overflow-hidden rounded-2xl"
               key={item.id}
             >
               <div className="relative aspect-[4/3] bg-[var(--background)]">
@@ -27,13 +27,13 @@ export function AccessoriesSection() {
                   className="object-cover transition group-hover:scale-105"
                 />
               </div>
-              <div className="p-5">
-                <h3 className="font-bold">{item.name}</h3>
-                <p className="text-sm text-[var(--muted)]">{item.bengaliName}</p>
-                <p className="mt-3 line-clamp-2 text-sm leading-6 text-[var(--muted)]">
+              <div className="p-3 sm:p-5">
+                <h3 className="font-bold text-sm sm:text-base leading-snug truncate">{item.name}</h3>
+                <p className="text-xs text-[var(--muted)] truncate">{item.bengaliName}</p>
+                <p className="mt-1.5 sm:mt-3 line-clamp-2 text-xs sm:text-sm leading-relaxed text-[var(--muted)]">
                   {item.description}
                 </p>
-                <p className="mt-4 text-lg font-bold text-[var(--primary)]">
+                <p className="mt-2.5 sm:mt-4 text-base sm:text-lg font-bold text-[var(--primary)]">
                   {formatCurrency(item.price)}
                 </p>
               </div>

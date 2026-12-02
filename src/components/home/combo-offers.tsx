@@ -13,7 +13,7 @@ export function ComboOffers() {
           title="Plant Combo Offers"
           description="কম খরচে একসঙ্গে একাধিক গাছ ও প্রয়োজনীয় উপকরণ সংগ্রহ করুন।"
         />
-        <div className="grid gap-5 lg:grid-cols-3">
+        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {comboOffers.map((offer) => (
             <article className="surface group overflow-hidden" key={offer.id}>
               <div className="relative aspect-[16/9] bg-[var(--secondary)]/30">

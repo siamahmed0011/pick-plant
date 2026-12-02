@@ -1,0 +1,6 @@
+-- AlterEnum
+ALTER TYPE "PaymentStatus" ADD VALUE IF NOT EXISTS 'PENDING_VERIFICATION';
+
+-- AlterEnum
+ALTER TYPE "PaymentProvider" ADD VALUE IF NOT EXISTS 'BKASH';
+

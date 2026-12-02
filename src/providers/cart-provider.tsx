@@ -35,18 +35,19 @@ const serverSnapshot: CartItem[] = [];
 let cachedRaw: string | null | undefined;
 let cachedItems: CartItem[] = serverSnapshot;
 
-const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 function isValidCartItem(item: unknown): item is CartItem {
   if (!item || typeof item !== "object") return false;
   const i = item as Record<string, unknown>;
   return (
     typeof i.id === "string" &&
+    i.id.trim().length > 0 &&
     typeof i.productId === "string" &&
-    UUID_REGEX.test(i.productId) &&
+    i.productId.trim().length > 0 &&
     typeof i.name === "string" &&
     typeof i.price === "number" &&
-    typeof i.quantity === "number"
+    !isNaN(i.price) &&
+    typeof i.quantity === "number" &&
+    i.quantity > 0
   );
 }
 

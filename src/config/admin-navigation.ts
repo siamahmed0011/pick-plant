@@ -11,6 +11,7 @@ import {
   TicketPercent,
   Truck,
   Users,
+  AtSign,
   type LucideIcon,
 } from "lucide-react";
 
@@ -30,6 +31,7 @@ export const adminNavigation: AdminNavigationItem[] = [
   { label: "Blog", href: "/admin/blogs", Icon: BookOpen },
   { label: "Messages", href: "/admin/contact-messages", Icon: Mail },
   { label: "Customers", href: "/admin/customers", Icon: Users },
+  { label: "Subscribers", href: "/admin/subscribers", Icon: AtSign },
   { label: "Reviews", href: "/admin/reviews", Icon: Star },
   { label: "Inventory", href: "/admin/inventory", Icon: Boxes },
   { label: "Settings", href: "/admin/settings", Icon: Settings },

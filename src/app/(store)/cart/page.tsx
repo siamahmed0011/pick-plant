@@ -33,11 +33,25 @@ export default function CartPage() {
           <section className="grid gap-4">
             {items.map((item) => (
               <article
-                className="surface grid gap-4 p-4 sm:grid-cols-[7rem_1fr_auto] sm:items-center"
+                className="surface flex flex-col sm:grid sm:grid-cols-[7rem_1fr_auto] gap-4 p-4 sm:items-center"
                 key={item.id}
               >
-                <ProductImage src={item.image} alt={item.bengaliName} />
-                <div>
+                <div className="flex gap-3 sm:block">
+                  <div className="size-20 sm:size-auto shrink-0 overflow-hidden rounded-xl bg-[var(--muted-surface)]">
+                    <ProductImage src={item.image} alt={item.bengaliName} />
+                  </div>
+                  <div className="min-w-0 flex-1 sm:hidden">
+                    <h2 className="font-bold text-base leading-snug truncate">{item.name}</h2>
+                    <p className="text-xs text-[var(--muted)]">
+                      {item.bengaliName} · {item.selectedSize}
+                    </p>
+                    <p className="mt-1 font-bold text-[var(--primary)]">
+                      {formatCurrency(item.price)}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="hidden sm:block">
                   <h2 className="font-bold">{item.name}</h2>
                   <p className="text-sm text-[var(--muted)]">
                     {item.bengaliName} · {item.selectedSize} · {item.selectedPot}
@@ -46,23 +60,33 @@ export default function CartPage() {
                     {formatCurrency(item.price)}
                   </p>
                 </div>
-                <div className="flex items-center gap-3">
-                  <input
-                    aria-label={`Quantity for ${item.name}`}
-                    className="w-16 rounded-lg border p-2"
-                    type="number"
-                    min="1"
-                    max={item.stock}
-                    value={item.quantity}
-                    onChange={(event) => updateQuantity(item.id, Number(event.target.value))}
-                  />
-                  <button
-                    type="button"
-                    aria-label={`Remove ${item.name}`}
-                    onClick={() => removeItem(item.id)}
-                  >
-                    <Trash2 size={18} />
-                  </button>
+
+                <div className="flex items-center justify-between sm:justify-end gap-3 pt-2 sm:pt-0 border-t sm:border-t-0 border-[var(--border)]">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-semibold text-[var(--muted)] sm:hidden">Qty:</span>
+                    <input
+                      aria-label={`Quantity for ${item.name}`}
+                      className="h-9 w-14 rounded-lg border text-center font-bold p-1 text-sm bg-white"
+                      type="number"
+                      min="1"
+                      max={item.stock}
+                      value={item.quantity}
+                      onChange={(event) => updateQuantity(item.id, Number(event.target.value))}
+                    />
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <span className="font-bold text-[var(--primary)] sm:hidden">
+                      {formatCurrency(item.price * item.quantity)}
+                    </span>
+                    <button
+                      type="button"
+                      aria-label={`Remove ${item.name}`}
+                      onClick={() => removeItem(item.id)}
+                      className="p-2 text-red-500 hover:text-red-700 transition"
+                    >
+                      <Trash2 size={18} />
+                    </button>
+                  </div>
                 </div>
               </article>
             ))}

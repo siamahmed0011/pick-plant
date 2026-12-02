@@ -113,12 +113,27 @@ export async function calculateShippingCost(
 
   const locationLower = (districtOrCity || "").trim().toLowerCase();
 
-  // Find matching zone by region or fallback to default
-  let matchedZone = activeZones.find((zone) => {
-    if (!zone.regions) return false;
-    const regionsList = zone.regions.split(",").map((r) => r.trim().toLowerCase());
-    return regionsList.some((r) => locationLower.includes(r) || r.includes(locationLower));
-  });
+  // Match exact zone name or exact region token first so "Outside Dhaka" never matches "Dhaka"
+  let matchedZone =
+    activeZones.find((zone) => zone.name.trim().toLowerCase() === locationLower) ??
+    activeZones.find((zone) => {
+      if (!zone.regions) return false;
+      const regionsList = zone.regions
+        .split(",")
+        .map((r) => r.trim().toLowerCase())
+        .filter(Boolean);
+      return regionsList.some((r) => r === locationLower);
+    }) ??
+    activeZones.find((zone) => {
+      if (!zone.regions || !locationLower || locationLower.includes("outside")) {
+        return false;
+      }
+      const regionsList = zone.regions
+        .split(",")
+        .map((r) => r.trim().toLowerCase())
+        .filter(Boolean);
+      return regionsList.some((r) => locationLower.includes(r) || r.includes(locationLower));
+    });
 
   if (!matchedZone) {
     // Default fallback to lowest priority zone (e.g. Outside Dhaka) or first active

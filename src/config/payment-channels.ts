@@ -1,4 +1,48 @@
+import type { OnlinePaymentProvider } from "@/lib/orders/payment-initiation-eligibility";
+
 export type MobileBankingChannelId = "bKash" | "Nagad" | "Rocket" | "Bank Transfer";
+
+export type OnlineGatewayMetadata = {
+  provider: OnlinePaymentProvider;
+  label: string;
+  description: string;
+  footerLabel: string;
+  requiredEnvVars: readonly string[];
+};
+
+export const ONLINE_PAYMENT_GATEWAYS: Record<OnlinePaymentProvider, OnlineGatewayMetadata> = {
+  SSLCOMMERZ: {
+    provider: "SSLCOMMERZ",
+    label: "Card / Mobile Banking (SSLCommerz)",
+    description: "Continue to the secure SSLCommerz gateway after ordering",
+    footerLabel: "SSLCommerz",
+    requiredEnvVars: [
+      "SSLCOMMERZ_STORE_ID",
+      "SSLCOMMERZ_STORE_PASSWORD",
+      "SSLCOMMERZ_IS_SANDBOX",
+    ],
+  },
+  BKASH: {
+    provider: "BKASH",
+    label: "bKash Online Payment",
+    description: "Pay securely and verify automatically via bKash checkout",
+    footerLabel: "bKash Online",
+    requiredEnvVars: [
+      "BKASH_APP_KEY",
+      "BKASH_APP_SECRET",
+      "BKASH_USERNAME",
+      "BKASH_PASSWORD",
+      "BKASH_IS_SANDBOX",
+    ],
+  },
+  STRIPE: {
+    provider: "STRIPE",
+    label: "Credit / Debit Card (Stripe)",
+    description: "Continue to Stripe Checkout after placing your order",
+    footerLabel: "Card",
+    requiredEnvVars: ["STRIPE_SECRET_KEY"],
+  },
+};
 
 export type PaymentChannelConfig = {
   id: MobileBankingChannelId;
@@ -89,9 +133,10 @@ export const PAYMENT_CHANNELS: Record<MobileBankingChannelId, PaymentChannelConf
     instructions: [
       "Transfer funds using Internet Banking, app, or bank branch.",
       "Enter the bank account details shown above.",
+      "Transfer the exact payable amount.",
       "Use your Name or Phone number as payment reference.",
       "Copy or note down the Bank Deposit / Transfer Reference.",
-      "Paste the Reference Number below.",
+      "Enter your Sender Mobile Number and Reference Number below.",
     ],
     bankDetails: {
       bankName: process.env.NEXT_PUBLIC_BANK_NAME || "Brac Bank PLC",

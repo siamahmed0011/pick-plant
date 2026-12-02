@@ -1,6 +1,9 @@
 "use client";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { X } from "lucide-react";
 import { Button } from "./button";
+
 export function Modal({
   open,
   title,
@@ -13,6 +16,12 @@ export function Modal({
   onClose: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
   useEffect(() => {
     if (!open) return;
     const previous = document.activeElement as HTMLElement | null;
@@ -44,32 +53,43 @@ export function Modal({
       previous?.focus();
     };
   }, [open, onClose]);
-  if (!open) return null;
-  return (
+
+  if (!open || !mounted) return null;
+
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-black/50 p-4"
-      onMouseDown={(event) => {
+      className="fixed inset-0 z-[100] grid place-items-center overflow-y-auto bg-black/60 backdrop-blur-xs p-3 sm:p-4"
+      onClick={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
     >
       <div
         ref={ref}
         tabIndex={-1}
-        className="surface my-auto w-full max-w-2xl p-5 sm:p-6"
+        className="surface my-auto flex max-h-[90vh] w-full max-w-2xl flex-col p-4 sm:p-6 shadow-2xl animate-in fade-in-50 zoom-in-95 duration-200"
         role="dialog"
         aria-modal="true"
         aria-labelledby="modal-title"
       >
-        <div className="mb-4 flex items-center justify-between">
-          <h2 id="modal-title" className="text-xl font-bold">
+        <div className="mb-3 flex shrink-0 items-center justify-between border-b border-[var(--border)] pb-3">
+          <h2 id="modal-title" className="text-lg font-bold sm:text-xl">
             {title}
           </h2>
-          <Button variant="ghost" size="icon" aria-label="Close dialog" onClick={onClose}>
-            ×
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Close dialog"
+            onClick={onClose}
+            className="rounded-xl size-9 text-[var(--muted)] hover:text-[var(--text)]"
+          >
+            <X size={20} />
           </Button>
         </div>
-        {children}
+        <div className="flex-1 overflow-y-auto overscroll-contain pr-1">
+          {children}
+        </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

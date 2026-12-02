@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   Store,
   Mail,
@@ -20,6 +21,7 @@ import { Textarea } from "@/components/ui/textarea";
 import type { StoreSettings } from "@/lib/admin/settings-service";
 
 export function AdminSettingsView({ initialSettings }: { initialSettings: StoreSettings }) {
+  const router = useRouter();
   const [formData, setFormData] = useState<StoreSettings>(initialSettings);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
@@ -38,6 +40,7 @@ export function AdminSettingsView({ initialSettings }: { initialSettings: StoreS
 
       if (res.ok) {
         setSaveSuccess(true);
+        router.refresh();
         setTimeout(() => setSaveSuccess(false), 4000);
       } else {
         alert("Failed to save settings");

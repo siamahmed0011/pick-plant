@@ -3,6 +3,11 @@ import { Camera, Globe, Mail, MapPin, MessageCircle, Phone } from "lucide-react"
 import { Container } from "@/components/shared/container";
 import { Logo } from "@/components/shared/logo";
 import { siteConfig } from "@/config/site";
+import { PAYMENT_CHANNELS } from "@/config/payment-channels";
+import { PaymentProvider } from "@/generated/prisma/enums";
+import { getStoreSettings, type StoreSettings } from "@/lib/admin/settings-service";
+import { getAvailablePaymentMethods } from "@/lib/payments/payment-service";
+
 const groups = [
   {
     title: "Shop",
@@ -32,36 +37,88 @@ const groups = [
     ],
   },
 ];
-export function Footer() {
+
+function formatPaymentMethodSummary(labels: string[]) {
+  if (labels.length === 0) return "";
+  if (labels.length === 1) return labels[0];
+  return `${labels.slice(0, -1).join(", ")} & ${labels[labels.length - 1]}`;
+}
+
+export async function Footer({ settings: initialSettings }: { settings?: StoreSettings } = {}) {
+  const settings = initialSettings ?? (await getStoreSettings());
+  const enabledProviders = new Set(
+    getAvailablePaymentMethods()
+      .filter((method) => method.enabled)
+      .map((method) => method.provider)
+  );
+
+  const paymentLabels: string[] = [];
+  if (enabledProviders.has(PaymentProvider.CASH_ON_DELIVERY)) {
+    paymentLabels.push("COD");
+  }
+  if (enabledProviders.has(PaymentProvider.MANUAL)) {
+    paymentLabels.push(...Object.keys(PAYMENT_CHANNELS));
+  }
+  if (
+    enabledProviders.has(PaymentProvider.BKASH) &&
+    !paymentLabels.includes("bKash")
+  ) {
+    paymentLabels.push("bKash");
+  }
+  if (
+    enabledProviders.has(PaymentProvider.STRIPE) ||
+    enabledProviders.has(PaymentProvider.SSLCOMMERZ)
+  ) {
+    paymentLabels.push("Card");
+  }
+  if (enabledProviders.has(PaymentProvider.SSLCOMMERZ)) {
+    paymentLabels.push("SSLCommerz");
+  }
+  const paymentSummary = formatPaymentMethodSummary(paymentLabels);
+
+  const phone = settings.supportPhone || siteConfig.phone;
+  const email = settings.supportEmail || siteConfig.email;
+  const address = settings.storeAddress || siteConfig.address;
+  const storeName = settings.storeName || siteConfig.name;
+
+  const socialLinks = [
+    { label: "Facebook", Icon: Globe, href: settings.facebookUrl || "#" },
+    { label: "Instagram", Icon: Camera, href: settings.instagramUrl || "#" },
+    { label: "YouTube", Icon: MessageCircle, href: settings.youtubeUrl || "#" },
+  ];
+
   return (
     <footer className="mt-auto border-t bg-[var(--surface)]">
-      <Container className="grid gap-10 py-14 sm:grid-cols-2 sm:py-16 lg:grid-cols-[1.3fr_repeat(3,.7fr)_1.2fr] lg:gap-8">
-        <div>
+      <Container className="grid grid-cols-2 gap-8 py-10 sm:py-16 lg:grid-cols-[1.3fr_repeat(3,.7fr)_1.2fr] lg:gap-8">
+        <div className="col-span-2 lg:col-span-1">
           <Logo />
-          <p className="mt-4 max-w-xs leading-7 text-[var(--muted)]">
+          <p className="mt-4 max-w-sm text-sm sm:text-base leading-relaxed text-[var(--muted)]">
             {
               "সুস্থ গাছ, সঠিক পরামর্শ এবং নিরাপদ ডেলিভারির মাধ্যমে প্রতিদিনের জীবনে প্রকৃতিকে কাছে আনাই আমাদের লক্ষ্য।"
             }
           </p>
-          <div className="mt-6 flex gap-2">
-            {[
-              { label: "Facebook", Icon: Globe },
-              { label: "Instagram", Icon: Camera },
-              { label: "YouTube", Icon: MessageCircle },
-            ].map(({ label, Icon }) => (
-              <a href="#" aria-label={label} className="icon-button size-10" key={label}>
-                <Icon size={18} />
+          <div className="mt-5 flex gap-2">
+            {socialLinks.map(({ label, Icon, href }) => (
+              <a
+                href={href}
+                target={href.startsWith("http") ? "_blank" : undefined}
+                rel={href.startsWith("http") ? "noopener noreferrer" : undefined}
+                aria-label={label}
+                className="icon-button size-9 sm:size-10 transition-transform hover:scale-105"
+                key={label}
+              >
+                <Icon size={16} />
               </a>
             ))}
           </div>
         </div>
         {groups.map((group) => (
-          <nav aria-label={`${group.title} links`} key={group.title}>
-            <h2 className="text-sm font-bold uppercase tracking-[0.12em]">{group.title}</h2>
-            <ul className="mt-5 grid gap-3 text-sm text-[var(--muted)]">
+          <nav aria-label={`${group.title} links`} key={group.title} className="col-span-1">
+            <h2 className="text-xs sm:text-sm font-bold uppercase tracking-[0.12em] text-[var(--text)]">{group.title}</h2>
+            <ul className="mt-3.5 sm:mt-5 grid gap-2.5 text-xs sm:text-sm text-[var(--muted)]">
               {group.items.map((item) => (
                 <li key={item.label}>
-                  <Link className="hover:text-[var(--primary)]" href={item.href}>
+                  <Link className="hover:text-[var(--primary)] transition" href={item.href}>
                     {item.label}
                   </Link>
                 </li>
@@ -69,30 +126,42 @@ export function Footer() {
             </ul>
           </nav>
         ))}
-        <div>
-          <h2 className="text-sm font-bold uppercase tracking-[0.12em]">Contact</h2>
-          <ul className="mt-5 grid gap-4 text-sm text-[var(--muted)]">
-            <li className="flex gap-2">
-              <Phone size={16} />
-              {siteConfig.phone}
+        <div className="col-span-2 sm:col-span-1 lg:col-span-1">
+          <h2 className="text-xs sm:text-sm font-bold uppercase tracking-[0.12em] text-[var(--text)]">Contact</h2>
+          <ul className="mt-3.5 sm:mt-5 grid gap-3 text-xs sm:text-sm text-[var(--muted)]">
+            <li className="flex items-center gap-2">
+              <Phone size={15} className="text-[var(--primary)] shrink-0" />
+              <a
+                href={`tel:${phone.replace(/\s+/g, "")}`}
+                className="hover:text-[var(--primary)] transition"
+              >
+                {phone}
+              </a>
             </li>
-            <li className="flex gap-2">
-              <Mail size={16} />
-              {siteConfig.email}
+            <li className="flex items-center gap-2">
+              <Mail size={15} className="text-[var(--primary)] shrink-0" />
+              <a
+                href={`mailto:${email}`}
+                className="truncate hover:text-[var(--primary)] transition"
+              >
+                {email}
+              </a>
             </li>
-            <li className="flex gap-2">
-              <MapPin size={16} />
-              {siteConfig.address}
+            <li className="flex items-start gap-2">
+              <MapPin size={15} className="text-[var(--primary)] shrink-0 mt-0.5" />
+              <span className="leading-snug">{address}</span>
             </li>
           </ul>
-          <p className="mt-6 text-xs font-semibold uppercase tracking-wide text-[var(--primary)]">
-            Accepted Payments: COD, Card, bKash & SSLCommerz
-          </p>
+          {paymentSummary && (
+            <p className="mt-4 text-[11px] font-semibold uppercase tracking-wide text-[var(--primary)]">
+              {paymentSummary}
+            </p>
+          )}
         </div>
       </Container>
-      <div className="border-t">
-        <Container className="flex flex-col gap-2 py-5 text-center text-sm text-[var(--muted)] sm:flex-row sm:justify-between">
-          <p>Copyright 2026 Pick Plant. All rights reserved.</p>
+      <div className="border-t border-[var(--border)]">
+        <Container className="flex flex-col gap-2 py-5 pb-20 md:pb-5 text-center text-xs sm:text-sm text-[var(--muted)] sm:flex-row sm:justify-between">
+          <p>Copyright 2026 {storeName}. All rights reserved.</p>
           <p>Made for greener homes in Bangladesh.</p>
         </Container>
       </div>

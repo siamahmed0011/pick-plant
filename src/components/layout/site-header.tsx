@@ -22,14 +22,16 @@ import { useWishlist } from "@/providers/wishlist-provider";
 
 import { MobileMenu } from "./mobile-menu";
 import { Navbar } from "./navbar";
+import type { StoreSettings } from "@/lib/admin/settings-service";
 
 type SiteHeaderProps = {
   session?: Session | null;
+  settings?: StoreSettings;
 };
 
-export function SiteHeader({ session }: SiteHeaderProps) {
-  const { itemCount } = useCart();
-  const { items: wishlistItems } = useWishlist();
+export function SiteHeader({ session, settings }: SiteHeaderProps) {
+  const { itemCount, hydrated: cartHydrated } = useCart();
+  const { items: wishlistItems, hydrated: wishlistHydrated } = useWishlist();
 
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -105,7 +107,7 @@ export function SiteHeader({ session }: SiteHeaderProps) {
             >
               <Heart aria-hidden="true" size={19} />
 
-              {wishlistItems.length > 0 && (
+              {wishlistHydrated && wishlistItems.length > 0 && (
                 <span className="absolute -right-0.5 top-0 grid size-4 place-items-center rounded-full bg-[var(--accent)] text-[10px] font-bold text-white">
                   {wishlistItems.length}
                 </span>
@@ -119,7 +121,7 @@ export function SiteHeader({ session }: SiteHeaderProps) {
             >
               <ShoppingCart aria-hidden="true" size={19} />
 
-              {itemCount > 0 && (
+              {cartHydrated && itemCount > 0 && (
                 <span className="absolute -right-0.5 top-0 grid size-4 place-items-center rounded-full bg-[var(--accent)] text-[10px] font-bold text-white">
                   {itemCount}
                 </span>
@@ -127,20 +129,48 @@ export function SiteHeader({ session }: SiteHeaderProps) {
             </Link>
           </div>
 
-          {/* Mobile Cart */}
-          <Link
-            href="/cart"
-            aria-label={itemCount ? `Cart (${itemCount})` : "Cart"}
-            className="relative grid size-9 shrink-0 place-items-center rounded-xl text-[var(--text)] transition-colors hover:bg-[var(--muted-surface)] hover:text-[var(--primary)] md:hidden"
-          >
-            <ShoppingCart aria-hidden="true" size={19} />
+          {/* Mobile Quick Actions */}
+          <div className="flex shrink-0 items-center gap-1 md:hidden">
+            <Link
+              href="/plants"
+              aria-label="Search plants"
+              className="relative grid size-10 shrink-0 place-items-center rounded-xl text-[var(--text)] hover:bg-[var(--muted-surface)] hover:text-[var(--primary)] active:scale-95 transition"
+            >
+              <Search aria-hidden="true" size={19} />
+            </Link>
 
-            {itemCount > 0 && (
-              <span className="absolute -right-0.5 top-0 grid size-4 place-items-center rounded-full bg-[var(--accent)] text-[10px] font-bold text-white">
-                {itemCount}
-              </span>
-            )}
-          </Link>
+            <Link
+              href="/wishlist"
+              aria-label={
+                wishlistItems.length
+                  ? `Wishlist (${wishlistItems.length})`
+                  : "Wishlist"
+              }
+              className="relative grid size-10 shrink-0 place-items-center rounded-xl text-[var(--text)] hover:bg-[var(--muted-surface)] hover:text-[var(--primary)] active:scale-95 transition"
+            >
+              <Heart aria-hidden="true" size={19} />
+
+              {wishlistHydrated && wishlistItems.length > 0 && (
+                <span className="absolute 1 top-1 grid size-4 place-items-center rounded-full bg-[var(--accent)] text-[10px] font-bold text-white">
+                  {wishlistItems.length}
+                </span>
+              )}
+            </Link>
+
+            <Link
+              href="/cart"
+              aria-label={itemCount ? `Cart (${itemCount})` : "Cart"}
+              className="relative grid size-10 shrink-0 place-items-center rounded-xl text-[var(--text)] hover:bg-[var(--muted-surface)] hover:text-[var(--primary)] active:scale-95 transition"
+            >
+              <ShoppingCart aria-hidden="true" size={19} />
+
+              {cartHydrated && itemCount > 0 && (
+                <span className="absolute 1 top-1 grid size-4 place-items-center rounded-full bg-[var(--accent)] text-[10px] font-bold text-white">
+                  {itemCount}
+                </span>
+              )}
+            </Link>
+          </div>
 
           {/* Desktop Authentication */}
           <div className="hidden shrink-0 flex-nowrap items-center gap-1 border-l border-[var(--border)] pl-2 lg:flex xl:gap-1.5">
@@ -267,7 +297,7 @@ export function SiteHeader({ session }: SiteHeaderProps) {
             )}
           </div>
 
-          <MobileMenu session={session} />
+          <MobileMenu session={session} settings={settings} />
         </div>
       </Container>
     </header>

@@ -8,7 +8,8 @@ export const PAYMENT_INITIATION_MIN_REMAINING_MS = 2 * 60 * 1000;
 
 export type OnlinePaymentProvider =
   | typeof PaymentProvider.STRIPE
-  | typeof PaymentProvider.SSLCOMMERZ;
+  | typeof PaymentProvider.SSLCOMMERZ
+  | typeof PaymentProvider.BKASH;
 
 const INITIABLE_ORDER_STATUSES: OrderStatus[] = [
   OrderStatus.PENDING,
@@ -27,6 +28,9 @@ export function asOnlinePaymentProvider(
   if (provider === PaymentProvider.STRIPE) return PaymentProvider.STRIPE;
   if (provider === PaymentProvider.SSLCOMMERZ) {
     return PaymentProvider.SSLCOMMERZ;
+  }
+  if (provider === PaymentProvider.BKASH) {
+    return PaymentProvider.BKASH;
   }
   return null;
 }

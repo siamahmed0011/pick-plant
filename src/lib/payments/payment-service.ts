@@ -1,20 +1,23 @@
 import "server-only";
 
 import { prisma } from "@/lib/prisma";
-import { PaymentProvider, TransactionStatus, PaymentStatus } from "@/generated/prisma/enums";
+import { OrderStatus, PaymentProvider, TransactionStatus, PaymentStatus } from "@/generated/prisma/enums";
 import type { PaymentProviderAdapter } from "@/lib/payments/payment-provider";
 import { codProvider } from "@/lib/payments/providers/cod";
 import { manualProvider } from "@/lib/payments/providers/manual";
 import { sslCommerzProvider } from "@/lib/payments/providers/sslcommerz";
+import { bkashProvider } from "@/lib/payments/providers/bkash";
 import { stripeProvider } from "@/lib/payments/providers/stripe";
+import { isValidPaymentStatusTransition } from "@/lib/orders/order-transitions";
 import type { Prisma } from "@/generated/prisma/client";
 
-export class PaymentError extends Error {}
+export class PaymentError extends Error { }
 
 const adapters: Record<PaymentProvider, PaymentProviderAdapter> = {
   [PaymentProvider.CASH_ON_DELIVERY]: codProvider,
   [PaymentProvider.MANUAL]: manualProvider,
   [PaymentProvider.SSLCOMMERZ]: sslCommerzProvider,
+  [PaymentProvider.BKASH]: bkashProvider,
   [PaymentProvider.STRIPE]: stripeProvider,
 };
 
@@ -50,6 +53,12 @@ export function getAvailablePaymentMethods(): Array<{
       name: "Online Card / Mobile Banking (SSLCommerz)",
       description: "Pay securely online via SSLCommerz gateway.",
       enabled: sslCommerzProvider.isEnabled(),
+    },
+    {
+      provider: PaymentProvider.BKASH,
+      name: "bKash Online Payment",
+      description: "Pay directly and verify automatically via bKash checkout.",
+      enabled: bkashProvider.isEnabled(),
     },
     {
       provider: PaymentProvider.STRIPE,
@@ -105,9 +114,21 @@ export async function verifyManualPayment(
     });
 
     if (!transaction) throw new PaymentError("Payment transaction not found.");
+    if (
+      transaction.order.status === OrderStatus.CANCELLED ||
+      transaction.order.status === OrderStatus.RETURNED ||
+      transaction.order.status === OrderStatus.REFUNDED
+    ) {
+      throw new PaymentError("Cannot verify payment for a cancelled or refunded order.");
+    }
 
     if (transaction.status === TransactionStatus.VERIFIED) {
       return transaction; // Already verified
+    }
+    if (!isValidPaymentStatusTransition(transaction.order.paymentStatus, PaymentStatus.PAID)) {
+      throw new PaymentError(
+        `Cannot mark payment as PAID from ${transaction.order.paymentStatus}.`,
+      );
     }
 
     const updatedTx = await tx.paymentTransaction.update({
@@ -130,9 +151,8 @@ export async function verifyManualPayment(
         orderId: transaction.orderId,
         status: transaction.order.status,
         paymentStatus: PaymentStatus.PAID,
-        note: `Manual payment verified by ${actor.name || "Admin"} (Ref: ${
-          transaction.providerReference || "N/A"
-        })`,
+        note: `Manual payment verified by ${actor.name || "Admin"} (Ref: ${transaction.providerReference || "N/A"
+          })`,
         performedById: actor.id,
         performedByName: actor.name,
         performedByRole: actor.role,
@@ -155,6 +175,11 @@ export async function rejectManualPayment(
     });
 
     if (!transaction) throw new PaymentError("Payment transaction not found.");
+    if (!isValidPaymentStatusTransition(transaction.order.paymentStatus, PaymentStatus.FAILED)) {
+      throw new PaymentError(
+        `Cannot reject payment from ${transaction.order.paymentStatus}.`,
+      );
+    }
 
     const updatedTx = await tx.paymentTransaction.update({
       where: { id: transaction.id },
@@ -199,6 +224,13 @@ export async function markCodAsPaid(
     });
 
     if (!order) throw new PaymentError("Order not found.");
+    if (
+      order.status === OrderStatus.CANCELLED ||
+      order.status === OrderStatus.RETURNED ||
+      order.status === OrderStatus.REFUNDED
+    ) {
+      throw new PaymentError("Cannot mark COD as paid for a cancelled or refunded order.");
+    }
 
     if (order.paymentStatus === PaymentStatus.PAID) {
       return order;

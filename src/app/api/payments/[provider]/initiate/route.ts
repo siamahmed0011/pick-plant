@@ -27,6 +27,10 @@ import {
   SSLCommerzProofError,
   SSLCommerzProviderUnavailableError,
 } from "@/lib/payments/providers/sslcommerz";
+import {
+  bkashErrorResponse,
+  initiateBkashGatewayPayment,
+} from "@/lib/payments/bkash-gateway-handlers";
 import { evaluatePaymentInitiationEligibility } from "@/lib/orders/payment-initiation-eligibility";
 import { verifiedPaymentRedirectUrl } from "@/lib/payments/payment-redirect-url";
 
@@ -911,6 +915,7 @@ export async function POST(
 ) {
   let isStripeRequest = false;
   let isSSLCommerzRequest = false;
+  let isBkashRequest = false;
   let requestedOrderId = "unknown";
 
   try {
@@ -919,6 +924,7 @@ export async function POST(
     const providerEnum = rawProvider.toUpperCase() as PaymentProvider;
     isStripeRequest = providerEnum === PaymentProvider.STRIPE;
     isSSLCommerzRequest = providerEnum === PaymentProvider.SSLCOMMERZ;
+    isBkashRequest = providerEnum === PaymentProvider.BKASH;
 
     const body = await request.clone().json().catch(() => ({}));
     const { orderId } = body;
@@ -974,7 +980,7 @@ export async function POST(
       return NextResponse.json({ error: "Unauthorized access to order" }, { status: 403 });
     }
 
-    if (isStripeRequest || isSSLCommerzRequest) {
+    if (isStripeRequest || isSSLCommerzRequest || isBkashRequest) {
       if (order.paymentProvider !== providerEnum) {
         return NextResponse.json(
           { error: "This payment method is not available for the order." },
@@ -1011,6 +1017,9 @@ export async function POST(
     }
     if (providerEnum === PaymentProvider.SSLCOMMERZ) {
       return initiateSSLCommerzPayment(order, rawProvider);
+    }
+    if (providerEnum === PaymentProvider.BKASH) {
+      return initiateBkashGatewayPayment(order, rawProvider);
     }
 
     const adapter = getPaymentAdapter(providerEnum);
@@ -1077,6 +1086,10 @@ export async function POST(
         { error: "SSLCommerz payment initiation failed." },
         { status: 500 },
       );
+    }
+
+    if (isBkashRequest) {
+      return bkashErrorResponse(error, null, "bkash-initiation");
     }
 
     const message = error instanceof Error ? error.message : "Failed to initiate payment";

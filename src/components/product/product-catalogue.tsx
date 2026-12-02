@@ -150,59 +150,64 @@ export function ProductCatalogue({ products }: { products: Product[] }) {
             <ProductFilters categories={categoryOptions} value={filters} onChange={setFilters} onReset={reset} />
           </div>
           <section aria-label="Plant catalogue" className="min-w-0">
-            <div className="mb-6 flex flex-wrap items-center gap-3">
-              <label className="relative min-w-[14rem] flex-1">
+            <div className="mb-6 flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3">
+              <label className="relative w-full flex-1">
                 <span className="sr-only">Search plants</span>
                 <Search className="absolute left-3 top-3 text-[var(--muted)]" size={18} />
                 <Input
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
-                  className="pl-10"
+                  className="h-11 pl-10 text-sm"
                   type="search"
                   placeholder="Search plants..."
                 />
               </label>
-              <select
-                aria-label="Sort plants"
-                value={sort}
-                onChange={(event) => setSort(event.target.value)}
-                className="h-11 rounded-xl border bg-white px-3"
-              >
-                <option value="newest">Newest</option>
-                <option value="popular">Popular</option>
-                <option value="price-low">Price Low to High</option>
-                <option value="price-high">Price High to Low</option>
-                <option value="alphabetical">Alphabetical</option>
-                <option value="rated">Highest Rated</option>
-              </select>
-              <div className="hidden rounded-xl border p-1 sm:flex">
-                <button
-                  type="button"
-                  aria-label="Grid view"
-                  aria-pressed={view === "grid"}
-                  onClick={() => setView("grid")}
-                  className={`grid size-9 place-items-center rounded-lg ${view === "grid" ? "bg-[var(--primary)] text-white" : ""}`}
+
+              <div className="flex items-center gap-2 w-full sm:w-auto">
+                <select
+                  aria-label="Sort plants"
+                  value={sort}
+                  onChange={(event) => setSort(event.target.value)}
+                  className="h-11 flex-1 sm:flex-none rounded-xl border bg-white px-3 text-sm"
                 >
-                  <Grid2X2 size={17} />
-                </button>
-                <button
-                  type="button"
-                  aria-label="List view"
-                  aria-pressed={view === "list"}
-                  onClick={() => setView("list")}
-                  className={`grid size-9 place-items-center rounded-lg ${view === "list" ? "bg-[var(--primary)] text-white" : ""}`}
+                  <option value="newest">Newest</option>
+                  <option value="popular">Popular</option>
+                  <option value="price-low">Price Low to High</option>
+                  <option value="price-high">Price High to Low</option>
+                  <option value="alphabetical">Alphabetical</option>
+                  <option value="rated">Highest Rated</option>
+                </select>
+
+                <div className="hidden rounded-xl border p-1 sm:flex shrink-0">
+                  <button
+                    type="button"
+                    aria-label="Grid view"
+                    aria-pressed={view === "grid"}
+                    onClick={() => setView("grid")}
+                    className={`grid size-9 place-items-center rounded-lg ${view === "grid" ? "bg-[var(--primary)] text-white" : ""}`}
+                  >
+                    <Grid2X2 size={17} />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="List view"
+                    aria-pressed={view === "list"}
+                    onClick={() => setView("list")}
+                    className={`grid size-9 place-items-center rounded-lg ${view === "list" ? "bg-[var(--primary)] text-white" : ""}`}
+                  >
+                    <List size={17} />
+                  </button>
+                </div>
+
+                <Button
+                  variant="outline"
+                  className="h-11 flex-1 sm:flex-none lg:hidden shrink-0 rounded-xl"
+                  onClick={() => setMobileFilters(true)}
                 >
-                  <List size={17} />
-                </button>
+                  <SlidersHorizontal size={17} />
+                  Filters
+                </Button>
               </div>
-              <Button
-                variant="outline"
-                className="lg:hidden"
-                onClick={() => setMobileFilters(true)}
-              >
-                <SlidersHorizontal size={17} />
-                Filters
-              </Button>
             </div>
             {visibleProducts.length ? (
               view === "grid" ? (

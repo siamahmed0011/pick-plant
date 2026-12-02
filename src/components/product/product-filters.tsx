@@ -78,9 +78,9 @@ export function ProductFilters({ value, categories, onChange, onReset }: Props) 
       <div className="mt-2 divide-y">
         <fieldset className="py-5 last:pb-0">
           <legend className="mb-3 font-semibold">Categories</legend>
-          <div className="grid max-h-52 gap-3 overflow-y-auto">
+          <div className="grid max-h-52 gap-2 overflow-y-auto pr-1">
             {categories.map((option) => (
-              <label className="flex items-center gap-3 text-sm text-[var(--muted)]" key={option}>
+              <label className="flex items-center gap-3 py-1 text-sm text-[var(--muted)] hover:text-[var(--text)] cursor-pointer select-none" key={option}>
                 <Checkbox
                   checked={value.categories.includes(option)}
                   onChange={() => toggle("categories", option)}
@@ -95,9 +95,9 @@ export function ProductFilters({ value, categories, onChange, onReset }: Props) 
         {filterGroups.map((group) => (
           <fieldset className="py-5 last:pb-0" key={group.key}>
             <legend className="mb-3 font-semibold">{group.title}</legend>
-            <div className="grid max-h-52 gap-3 overflow-y-auto">
+            <div className="grid max-h-52 gap-2 overflow-y-auto pr-1">
               {group.options.map((option) => (
-                <label className="flex items-center gap-3 text-sm text-[var(--muted)]" key={option}>
+                <label className="flex items-center gap-3 py-1 text-sm text-[var(--muted)] hover:text-[var(--text)] cursor-pointer select-none" key={option}>
                   <Checkbox
                     checked={value[group.key].includes(option)}
                     onChange={() => toggle(group.key, option)}

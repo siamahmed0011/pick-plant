@@ -80,14 +80,24 @@ export default async function CheckoutSuccessPage({ searchParams }: Props) {
               icon: AlertCircle,
               className: "border-red-200 bg-red-50/40 text-red-700",
             }
-          : order.paymentProvider === PaymentProvider.MANUAL
+          : order.paymentStatus === PaymentStatus.PENDING_VERIFICATION ||
+              order.paymentProvider === PaymentProvider.MANUAL
           ? {
               title: "Payment verification pending",
               message:
                 "Thank you for submitting your Send Money reference. Our team will verify your transaction ID shortly.",
-              label: "Verification Pending",
+              label: "Pending Verification",
               icon: Clock,
               className: "border-[#DDE7DD] bg-[#EAF5EE] text-[#1E5A3A]",
+            }
+          : order.paymentProvider === PaymentProvider.CASH_ON_DELIVERY
+          ? {
+              title: "Order placed successfully",
+              message:
+                "Your Cash on Delivery order is confirmed as pending and will be paid upon delivery.",
+              label: "Unpaid (Cash on Delivery)",
+              icon: CheckCircle2,
+              className: "border-emerald-100 bg-emerald-50/30 text-emerald-700",
             }
           : {
               title: "Payment pending",

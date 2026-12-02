@@ -3,6 +3,7 @@ import {
   getCheckoutSession,
   InvalidOrExpiredSessionError,
 } from "@/lib/auth/session";
+import { USER_ROLES } from "@/lib/auth/roles";
 import { CheckoutForm } from "@/components/checkout/checkout-form";
 import { getAvailablePaymentMethods } from "@/lib/payments/payment-service";
 import { asOnlinePaymentProvider } from "@/lib/orders/payment-initiation-eligibility";
@@ -33,20 +34,21 @@ export default async function CheckoutPage() {
     .map((method) => asOnlinePaymentProvider(method.provider))
     .filter((provider) => provider !== null);
 
+  const initialCustomerUser =
+    session?.user && session.user.role !== USER_ROLES.ADMIN
+      ? {
+          name: session.user.name,
+          email: session.user.email,
+        }
+      : null;
+
   return (
     <div className="container mx-auto max-w-6xl px-4 py-10">
       <h1 className="text-3xl font-extrabold text-[var(--primary)] mb-8">Checkout</h1>
       <CheckoutForm
         availableOnlineProviders={availableOnlineProviders}
         authenticationError={authenticationError}
-        initialUser={
-          session?.user
-            ? {
-                name: session.user.name,
-                email: session.user.email,
-              }
-            : null
-        }
+        initialUser={initialCustomerUser}
       />
     </div>
   );

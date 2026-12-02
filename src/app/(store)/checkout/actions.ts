@@ -10,7 +10,7 @@ import type { CheckoutInput } from "@/lib/orders/order-validation";
 import {
   completeCheckoutIdempotency,
   prepareCheckoutIdempotency,
-  requireCheckoutIdempotency,
+  resolveCheckoutIdempotencyKey,
 } from "@/lib/orders/checkout-idempotency";
 
 export type CheckoutActionResult =
@@ -20,6 +20,7 @@ export type CheckoutActionResult =
       orderNumber: string;
       paymentProvider: string | null;
       expiresAt: string | null;
+      replayed?: boolean;
     }
   | { success: false; error: string };
 
@@ -33,11 +34,14 @@ function safeAuthenticationError(error: unknown) {
   return null;
 }
 
-export async function prepareCheckoutSubmissionAction() {
+export async function prepareCheckoutSubmissionAction(preferredKey?: string | null) {
   try {
     const session = await getCheckoutSession();
-    await prepareCheckoutIdempotency(session?.user?.id);
-    return { success: true } as const;
+    const idempotencyKey = await prepareCheckoutIdempotency(
+      session?.user?.id,
+      preferredKey,
+    );
+    return { success: true, idempotencyKey } as const;
   } catch (error) {
     return {
       success: false,
@@ -60,13 +64,10 @@ import { findExistingOrderBySourceCartId } from "@/lib/orders/order-service";
 export async function placeOrderAction(input: CheckoutInput): Promise<CheckoutActionResult> {
   try {
     const session = await getCheckoutSession();
-    let checkoutIdempotencyKey: string;
-    try {
-      checkoutIdempotencyKey = await requireCheckoutIdempotency();
-    } catch {
-      // Auto-recover if pre-flight preparation was skipped or expired
-      checkoutIdempotencyKey = await prepareCheckoutIdempotency(session?.user?.id);
-    }
+    const checkoutIdempotencyKey = await resolveCheckoutIdempotencyKey(
+      session?.user?.id,
+      input.idempotencyKey,
+    );
 
     const existingOrder = await findExistingOrderBySourceCartId(checkoutIdempotencyKey);
     if (existingOrder) {
@@ -76,6 +77,7 @@ export async function placeOrderAction(input: CheckoutInput): Promise<CheckoutAc
         orderNumber: existingOrder.orderNumber,
         paymentProvider: existingOrder.paymentProvider,
         expiresAt: existingOrder.expiresAt?.toISOString() ?? null,
+        replayed: true,
       };
     }
 
@@ -109,6 +111,7 @@ export async function placeOrderAction(input: CheckoutInput): Promise<CheckoutAc
       orderNumber: order.orderNumber,
       paymentProvider: order.paymentProvider,
       expiresAt: order.expiresAt?.toISOString() ?? null,
+      replayed: !isNewOrder,
     };
   } catch (error) {
     const authenticationError = safeAuthenticationError(error);

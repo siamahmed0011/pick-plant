@@ -19,8 +19,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { contactFormSchema, type ContactFormInput } from "@/lib/contact/contact-validation";
+import type { StoreSettings } from "@/lib/admin/settings-service";
 
-export function ContactFormView() {
+export function ContactFormView({ settings }: { settings?: StoreSettings } = {}) {
   const searchParams = useSearchParams();
   const initialSubject = searchParams.get("subject") || "";
   const initialInquiryType = searchParams.get("inquiryType") || "General Inquiry";
@@ -292,7 +293,7 @@ export function ContactFormView() {
                   <div>
                     <h4 className="text-xs font-bold uppercase tracking-wider text-[#A7E3C7]">Office & Nursery Address</h4>
                     <p className="text-sm text-white mt-1 leading-relaxed">
-                      House 42, Road 11, Block D, Banani, Dhaka-1213, Bangladesh
+                      {settings?.storeAddress || "Mirpur 2, Dhaka, Bangladesh"}
                     </p>
                   </div>
                 </div>
@@ -303,8 +304,8 @@ export function ContactFormView() {
                   </div>
                   <div>
                     <h4 className="text-xs font-bold uppercase tracking-wider text-[#A7E3C7]">Phone Support</h4>
-                    <p className="text-sm text-white mt-1 font-semibold">+880 1700-000000</p>
-                    <p className="text-xs text-[#DDEBE2] mt-0.5">+880 1800-111222 (Hotline)</p>
+                    <p className="text-sm text-white mt-1 font-semibold">{settings?.supportPhone || "01608136887"}</p>
+                    <p className="text-xs text-[#DDEBE2] mt-0.5">Hotline & WhatsApp available</p>
                   </div>
                 </div>
 
@@ -314,8 +315,7 @@ export function ContactFormView() {
                   </div>
                   <div>
                     <h4 className="text-xs font-bold uppercase tracking-wider text-[#A7E3C7]">Email Inquiries</h4>
-                    <p className="text-sm text-white mt-1">support@pickplant.com</p>
-                    <p className="text-xs text-[#DDEBE2] mt-0.5">sales@pickplant.com</p>
+                    <p className="text-sm text-white mt-1">{settings?.supportEmail || "pickplant@gmail.com"}</p>
                   </div>
                 </div>
 

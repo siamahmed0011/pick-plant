@@ -18,10 +18,12 @@ import {
   SSLCommerzProviderUnavailableError,
 } from "@/lib/payments/providers/sslcommerz";
 import {
+  getSubmittedSSLCommerzStatus,
   isSubmittedSSLCommerzFailure,
   readSSLCommerzRequestPayload,
   reconcileSSLCommerzPayment,
 } from "@/lib/payments/sslcommerz-reconciliation";
+import { handleBkashGatewayCallback } from "@/lib/payments/bkash-gateway-handlers";
 
 async function handleStripeCallback(request: Request) {
   try {
@@ -156,9 +158,23 @@ async function handleSSLCommerzCallback(request: Request) {
         ? payload.val_id.trim()
         : null;
 
-    if (isSubmittedSSLCommerzFailure(payload)) {
+    const outcomeParam = new URL(request.url).searchParams
+      .get("outcome")
+      ?.trim()
+      .toLowerCase();
+
+    if (isSubmittedSSLCommerzFailure(payload) || outcomeParam === "fail" || outcomeParam === "cancel") {
+      const submittedStatus = getSubmittedSSLCommerzStatus(payload);
+      const isCancelled =
+        outcomeParam === "cancel" ||
+        submittedStatus === "CANCELLED" ||
+        submittedStatus === "CANCELED" ||
+        submittedStatus === "CANCEL";
       return NextResponse.redirect(
-        callbackUrl(request, "/checkout?error=payment_failed"),
+        callbackUrl(
+          request,
+          `/checkout?error=${isCancelled ? "payment_cancelled" : "payment_failed"}`,
+        ),
       );
     }
 
@@ -190,6 +206,9 @@ async function routeCallback(
   }
   if (provider === "sslcommerz") {
     return handleSSLCommerzCallback(request);
+  }
+  if (provider === "bkash") {
+    return handleBkashGatewayCallback(request);
   }
 
   return NextResponse.json(

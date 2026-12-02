@@ -29,6 +29,7 @@ import {
   confirmOrderPaymentWithinReservation,
   PaymentReservationUnavailableError,
 } from "@/lib/orders/payment-release-fence";
+import { handleBkashGatewayWebhook } from "@/lib/payments/bkash-gateway-handlers";
 
 async function handleStripeWebhook(request: Request) {
   const signature = request.headers.get("stripe-signature");
@@ -309,6 +310,9 @@ export async function POST(
   }
   if (provider === "sslcommerz") {
     return handleSSLCommerzWebhook(request);
+  }
+  if (provider === "bkash") {
+    return handleBkashGatewayWebhook(request);
   }
 
   return NextResponse.json(

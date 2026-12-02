@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { OrderCashMemo } from "@/components/orders/order-cash-memo";
+import { getStoreSettings } from "@/lib/admin/settings-service";
 
 type Props = {
   params: Promise<{ orderNumber: string }>;
@@ -65,10 +66,13 @@ export default async function OrderInvoicePage({ params }: Props) {
     })),
   };
 
+  const settings = await getStoreSettings();
+
   return (
     <OrderCashMemo
       order={memoData}
       backUrl={`/checkout/success?orderNumber=${encodeURIComponent(order.orderNumber)}`}
+      settings={settings}
     />
   );
 }

@@ -18,11 +18,26 @@ const VALID_ORDER_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
  * Valid state transitions for PaymentStatus
  */
 const VALID_PAYMENT_TRANSITIONS: Record<PaymentStatus, PaymentStatus[]> = {
-  [PaymentStatus.UNPAID]: [PaymentStatus.PENDING, PaymentStatus.PAID, PaymentStatus.FAILED],
-  [PaymentStatus.PENDING]: [PaymentStatus.UNPAID, PaymentStatus.PAID, PaymentStatus.FAILED],
+  [PaymentStatus.UNPAID]: [
+    PaymentStatus.PENDING,
+    PaymentStatus.PENDING_VERIFICATION,
+    PaymentStatus.PAID,
+    PaymentStatus.FAILED,
+  ],
+  [PaymentStatus.PENDING]: [
+    PaymentStatus.UNPAID,
+    PaymentStatus.PENDING_VERIFICATION,
+    PaymentStatus.PAID,
+    PaymentStatus.FAILED,
+  ],
+  [PaymentStatus.PENDING_VERIFICATION]: [PaymentStatus.PAID, PaymentStatus.FAILED],
   [PaymentStatus.AUTHORIZED]: [PaymentStatus.PAID, PaymentStatus.FAILED, PaymentStatus.REFUNDED],
   [PaymentStatus.PAID]: [PaymentStatus.REFUNDED],
-  [PaymentStatus.FAILED]: [PaymentStatus.PENDING, PaymentStatus.PAID],
+  [PaymentStatus.FAILED]: [
+    PaymentStatus.PENDING,
+    PaymentStatus.PENDING_VERIFICATION,
+    PaymentStatus.PAID,
+  ],
   [PaymentStatus.REFUNDED]: [],
 };
 

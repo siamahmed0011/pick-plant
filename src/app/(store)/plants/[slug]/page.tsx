@@ -55,7 +55,7 @@ export default async function PlantDetailsPage({ params }: Props) {
     .slice(0, 4);
   const recent = products.filter((item) => item.id !== product.id).slice(0, 4);
   return (
-    <main className="pb-24 pt-8 lg:pb-12">
+    <main className="pb-32 pt-6 sm:pt-8 lg:pb-12">
       <Container>
         <Breadcrumbs
           items={[

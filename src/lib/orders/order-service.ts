@@ -3,7 +3,11 @@ import "server-only";
 import { prisma } from "@/lib/prisma";
 import { CartStatus, ProductStatus, InventoryMovementType, OrderStatus, PaymentStatus } from "@/generated/prisma/enums";
 import { generateOrderNumber } from "@/lib/orders/order-number";
-import { checkoutFormSchema, type CheckoutInput } from "@/lib/orders/order-validation";
+import {
+  checkoutFormSchema,
+  normalizeBangladeshPhone,
+  type CheckoutInput,
+} from "@/lib/orders/order-validation";
 import {
   isValidOrderStatusTransition,
   isValidPaymentStatusTransition,
@@ -28,13 +32,21 @@ import { validateAndCalculateCoupon, redeemCouponInTransaction } from "@/lib/cou
 import { calculateShippingCost } from "@/lib/shipping/shipping-service";
 import { PaymentProvider, TransactionStatus } from "@/generated/prisma/enums";
 import { createSSLCommerzMerchantTransactionReference } from "@/lib/payments/providers/sslcommerz";
+import { createBkashMerchantInvoiceReference } from "@/lib/payments/providers/bkash";
+import { getPaymentAdapter } from "@/lib/payments/payment-service";
 
 const ONLINE_ORDER_EXPIRATION_MS = 30 * 60 * 1000;
 const EXPIRATION_RETRY_DELAY_MS = 5 * 60 * 1000;
 const RELEASABLE_PAYMENT_STATUSES: PaymentStatus[] = [
   PaymentStatus.PENDING,
+  PaymentStatus.PENDING_VERIFICATION,
   PaymentStatus.UNPAID,
   PaymentStatus.FAILED,
+];
+const ONLINE_GATEWAY_PROVIDERS: PaymentProvider[] = [
+  PaymentProvider.STRIPE,
+  PaymentProvider.SSLCOMMERZ,
+  PaymentProvider.BKASH,
 ];
 
 type ReservationReleaseRequest =
@@ -49,10 +61,7 @@ type ReservationReleaseRequest =
     };
 
 function onlineOrderExpiresAt(provider: PaymentProvider) {
-  if (
-    provider !== PaymentProvider.STRIPE &&
-    provider !== PaymentProvider.SSLCOMMERZ
-  ) {
+  if (!ONLINE_GATEWAY_PROVIDERS.includes(provider)) {
     return null;
   }
 
@@ -107,8 +116,16 @@ export async function createOrder(
           );
         }
 
-      // 1. Fetch live products from DB
-      const productIds = validated.items.map((i) => i.productId);
+      // 1. Consolidate quantities by productId and fetch live products from DB
+      const aggregatedQuantities = new Map<string, number>();
+      for (const item of validated.items) {
+        aggregatedQuantities.set(
+          item.productId,
+          (aggregatedQuantities.get(item.productId) ?? 0) + item.quantity,
+        );
+      }
+
+      const productIds = Array.from(aggregatedQuantities.keys());
       const products = await tx.product.findMany({
         where: { id: { in: productIds } },
         include: {
@@ -120,13 +137,13 @@ export async function createOrder(
         },
       });
 
-      if (products.length !== validated.items.length) {
+      if (products.length !== productIds.length) {
         throw new OrderValidationError("One or more items in your cart are no longer available.");
       }
 
       const productMap = new Map(products.map((p) => [p.id, p]));
 
-      // 2. Validate stock and recalculate subtotal
+      // 2. Validate stock and recalculate subtotal strictly from DB prices
       let subtotal = new Prisma.Decimal(0);
       const orderItemsData: Array<{
         productId: string;
@@ -154,22 +171,22 @@ export async function createOrder(
         quantity: number;
       }> = [];
 
-      for (const item of validated.items) {
-        const product = productMap.get(item.productId);
+      for (const [productId, quantity] of aggregatedQuantities.entries()) {
+        const product = productMap.get(productId);
         if (!product) {
           throw new OrderValidationError(`Product not found.`);
         }
         if (product.status !== ProductStatus.ACTIVE) {
           throw new OrderValidationError(`"${product.name}" is not available for purchase.`);
         }
-        if (product.stockQuantity < item.quantity) {
+        if (product.stockQuantity < quantity) {
           throw new OrderStockError(
             `Insufficient stock for "${product.name}". Only ${product.stockQuantity} remaining.`
           );
         }
 
         const price = new Prisma.Decimal(product.price);
-        const lineTotal = price.mul(item.quantity);
+        const lineTotal = price.mul(quantity);
         subtotal = subtotal.add(lineTotal);
 
         const primaryImage = product.images[0]?.url || product.images[0]?.secureUrl || null;
@@ -179,7 +196,7 @@ export async function createOrder(
           sku: product.sku,
           productName: product.name,
           productImageUrl: primaryImage,
-          quantity: item.quantity,
+          quantity,
           unitPrice: price,
           lineTotal,
         });
@@ -188,16 +205,16 @@ export async function createOrder(
           productId: product.id,
           productName: product.name,
           productSku: product.sku,
-          quantityDeducted: item.quantity,
+          quantityDeducted: quantity,
           previousStock: product.stockQuantity,
-          newStock: product.stockQuantity - item.quantity,
+          newStock: product.stockQuantity - quantity,
         });
 
         cartItemsForCoupon.push({
           productId: product.id,
           categoryId: product.categoryId,
           price: Number(price),
-          quantity: item.quantity,
+          quantity,
         });
       }
 
@@ -248,24 +265,43 @@ export async function createOrder(
         attempts++;
       }
 
-      // Determine payment provider enum
+      // Determine payment provider enum cleanly (keep COD, MANUAL, and online gateways distinct)
       let provider: PaymentProvider = PaymentProvider.CASH_ON_DELIVERY;
-      const pmUpper = (validated.paymentMethod || "").toUpperCase();
-      if (
+      const pmUpper = (validated.paymentMethod || "").trim().toUpperCase();
+      if (pmUpper === "BKASH") {
+        provider = PaymentProvider.BKASH;
+      } else if (pmUpper === "SSLCOMMERZ" || pmUpper.includes("SSLCOMMERZ")) {
+        provider = PaymentProvider.SSLCOMMERZ;
+      } else if (pmUpper === "STRIPE" || pmUpper.includes("STRIPE")) {
+        provider = PaymentProvider.STRIPE;
+      } else if (
+        pmUpper === "MANUAL" ||
         pmUpper.includes("MANUAL") ||
-        pmUpper.includes("BKASH") ||
+        pmUpper.includes("SEND_MONEY") ||
         pmUpper.includes("NAGAD") ||
         pmUpper.includes("ROCKET") ||
         pmUpper.includes("UPAY") ||
         pmUpper.includes("BANK")
       ) {
         provider = PaymentProvider.MANUAL;
-      } else if (pmUpper.includes("SSLCOMMERZ")) {
-        provider = PaymentProvider.SSLCOMMERZ;
-      } else if (pmUpper.includes("STRIPE")) {
-        provider = PaymentProvider.STRIPE;
       }
+
+      const adapter = getPaymentAdapter(provider);
+      if (!adapter.isEnabled()) {
+        throw new OrderValidationError(
+          "Selected payment method is currently unavailable. Please choose another option.",
+        );
+      }
+
       const expiresAt = onlineOrderExpiresAt(provider);
+
+      // Cleanly separate initial PaymentStatus from OrderStatus (PENDING)
+      const initialPaymentStatus =
+        provider === PaymentProvider.CASH_ON_DELIVERY
+          ? PaymentStatus.UNPAID
+          : provider === PaymentProvider.MANUAL
+            ? PaymentStatus.PENDING_VERIFICATION
+            : PaymentStatus.PENDING;
 
       // Determine clean human-readable payment method display
       let displayPaymentMethod = "Cash on Delivery";
@@ -273,11 +309,20 @@ export async function createOrder(
         displayPaymentMethod = validated.manualPaymentChannel || "bKash (Send Money)";
       } else if (provider === PaymentProvider.SSLCOMMERZ) {
         displayPaymentMethod = "SSLCommerz Online Payment";
+      } else if (provider === PaymentProvider.BKASH) {
+        displayPaymentMethod = "bKash Online Payment";
       } else if (provider === PaymentProvider.STRIPE) {
         displayPaymentMethod = "Stripe Card Payment";
-      } else {
-        displayPaymentMethod = "Cash on Delivery";
       }
+
+      const manualRef =
+        provider === PaymentProvider.MANUAL
+          ? (validated.manualTransactionRef || "").trim().toUpperCase() || null
+          : null;
+      const manualSender =
+        provider === PaymentProvider.MANUAL && validated.manualSenderNumber
+          ? normalizeBangladeshPhone(validated.manualSenderNumber)
+          : null;
 
       // 6. Create Order
       const order = await tx.order.create({
@@ -286,10 +331,10 @@ export async function createOrder(
           userId: userId || null,
           sourceCartId,
           status: OrderStatus.PENDING,
-          paymentStatus: PaymentStatus.PENDING,
+          paymentStatus: initialPaymentStatus,
           paymentProvider: provider,
           paymentMethod: displayPaymentMethod,
-          paymentReference: provider === PaymentProvider.MANUAL ? (validated.manualTransactionRef || null) : null,
+          paymentReference: manualRef,
           customerName: validated.customerName,
           customerEmail: validated.customerEmail,
           customerPhone: validated.customerPhone,
@@ -350,26 +395,46 @@ export async function createOrder(
           status: initialTxStatus,
           amount: grandTotal,
           currency: "BDT",
+          idempotencyKey: `order:${sourceCartId}`,
           transactionId:
             provider === PaymentProvider.SSLCOMMERZ
               ? createSSLCommerzMerchantTransactionReference()
-              : validated.manualTransactionRef ||
-                `${provider}-${order.orderNumber}`,
+              : provider === PaymentProvider.BKASH
+                ? createBkashMerchantInvoiceReference()
+                : `${provider}-${order.orderNumber}`,
           providerReference:
-            provider === PaymentProvider.SSLCOMMERZ
+            provider === PaymentProvider.SSLCOMMERZ ||
+            provider === PaymentProvider.BKASH
               ? null
-              : validated.manualTransactionRef || null,
+              : manualRef,
+          rawMetadataJson:
+            provider === PaymentProvider.MANUAL
+              ? JSON.stringify({
+                  channel: validated.manualPaymentChannel || "bKash",
+                  senderNumber: manualSender,
+                  transactionRef: manualRef,
+                })
+              : null,
         },
       });
 
-      // 9. Deduct product stock & batch InventoryMovements
+      // 9. Deduct product stock atomically & batch InventoryMovements
       const inventoryMovementsData: Prisma.InventoryMovementCreateManyInput[] = [];
 
       for (const update of stockUpdates) {
-        await tx.product.update({
-          where: { id: update.productId },
-          data: { stockQuantity: update.newStock },
+        const stockUpdateResult = await tx.product.updateMany({
+          where: {
+            id: update.productId,
+            status: ProductStatus.ACTIVE,
+            stockQuantity: { gte: update.quantityDeducted },
+          },
+          data: { stockQuantity: { decrement: update.quantityDeducted } },
         });
+        if (stockUpdateResult.count !== 1) {
+          throw new OrderStockError(
+            `Insufficient stock for "${update.productName}".`,
+          );
+        }
 
         inventoryMovementsData.push({
           productId: update.productId,
@@ -399,8 +464,13 @@ export async function createOrder(
         data: {
           orderId: order.id,
           status: OrderStatus.PENDING,
-          paymentStatus: PaymentStatus.PENDING,
-          note: "Order placed successfully",
+          paymentStatus: initialPaymentStatus,
+          note:
+            provider === PaymentProvider.MANUAL
+              ? "Order placed — manual payment submitted for verification"
+              : provider === PaymentProvider.CASH_ON_DELIVERY
+                ? "Order placed — Cash on Delivery (Unpaid)"
+                : "Order placed — awaiting online payment confirmation",
           performedById: userId || null,
           performedByName: validated.customerName,
           performedByRole: userId ? "CUSTOMER" : "GUEST",
@@ -627,8 +697,8 @@ export async function releaseReservation(
         }
       } else if (
         order.status !== OrderStatus.PENDING ||
-        (order.paymentProvider !== PaymentProvider.STRIPE &&
-          order.paymentProvider !== PaymentProvider.SSLCOMMERZ) ||
+        !order.paymentProvider ||
+        !ONLINE_GATEWAY_PROVIDERS.includes(order.paymentProvider as PaymentProvider) ||
         !order.expiresAt ||
         order.expiresAt > now
       ) {
@@ -657,10 +727,7 @@ export async function releaseReservation(
             ? {
                 status: OrderStatus.PENDING,
                 paymentProvider: {
-                  in: [
-                    PaymentProvider.STRIPE,
-                    PaymentProvider.SSLCOMMERZ,
-                  ],
+                  in: ONLINE_GATEWAY_PROVIDERS,
                 },
                 expiresAt: { not: null, lte: now },
               }
@@ -796,7 +863,7 @@ export async function expireStaleUnpaidOrders(limit = 100) {
     where: {
       status: OrderStatus.PENDING,
       paymentProvider: {
-        in: [PaymentProvider.STRIPE, PaymentProvider.SSLCOMMERZ],
+        in: ONLINE_GATEWAY_PROVIDERS,
       },
       paymentStatus: { in: RELEASABLE_PAYMENT_STATUSES },
       expiresAt: { not: null, lte: now },
@@ -834,7 +901,7 @@ export async function expireStaleUnpaidOrders(limit = 100) {
             id: candidate.id,
             status: OrderStatus.PENDING,
             paymentProvider: {
-              in: [PaymentProvider.STRIPE, PaymentProvider.SSLCOMMERZ],
+              in: ONLINE_GATEWAY_PROVIDERS,
             },
             paymentStatus: { in: RELEASABLE_PAYMENT_STATUSES },
             reservationReleasedAt: null,

@@ -15,10 +15,10 @@ export function CareGuidesSection() {
           href="/blog"
           label="View All Guides"
         />
-        <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-2 gap-2.5 sm:gap-5 md:grid-cols-2 lg:grid-cols-4">
           {blogPosts.map((post) => (
-            <article className="surface group overflow-hidden" key={post.id}>
-              <div className="relative aspect-[16/10] bg-[var(--secondary)]/25">
+            <article className="surface group flex flex-col overflow-hidden rounded-2xl" key={post.id}>
+              <div className="relative aspect-[16/10] bg-[var(--secondary)]/25 shrink-0">
                 <Image
                   src={post.coverImage || "/images/placeholders/blog.svg"}
                   alt={`${post.title} guide`}
@@ -26,25 +26,28 @@ export function CareGuidesSection() {
                   className="object-cover transition group-hover:scale-105"
                 />
               </div>
-              <div className="p-5">
-                <span className="text-xs font-bold uppercase tracking-wide text-[var(--primary)]">
+              <div className="flex flex-1 flex-col p-3 sm:p-5">
+                <span className="text-[10px] sm:text-xs font-bold uppercase tracking-wide text-[var(--primary)]">
                   Plant Care
                 </span>
-                <h3 className="mt-2 line-clamp-2 text-lg font-bold">{post.title}</h3>
-                <p className="mt-2 line-clamp-3 text-sm leading-6 text-[var(--muted)]">
+                <h3 className="mt-1 sm:mt-2 line-clamp-2 text-xs sm:text-lg font-bold leading-snug">
+                  {post.title}
+                </h3>
+                <p className="mt-1 sm:mt-2 line-clamp-2 text-xs sm:text-sm leading-relaxed text-[var(--muted)]">
                   {post.excerpt}
                 </p>
-                <div className="mt-4 flex items-center gap-1 text-xs text-[var(--muted)]">
-                  <CalendarDays size={14} />
-                  {formatDate(post.publishedAt)}
+                <div className="mt-auto pt-3 flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-[11px] sm:text-xs text-[var(--muted)] border-t border-[var(--border)]/60">
+                  <span className="hidden sm:inline-flex items-center gap-1">
+                    <CalendarDays size={13} />
+                    {formatDate(post.publishedAt)}
+                  </span>
+                  <Link
+                    className="inline-flex items-center gap-1 font-semibold text-[var(--primary)] text-xs"
+                    href={`/blog/${post.slug}`}
+                  >
+                    Read <ArrowRight size={13} />
+                  </Link>
                 </div>
-                <Link
-                  className="mt-4 inline-flex items-center gap-2 font-semibold text-[var(--primary)]"
-                  href={`/blog/${post.slug}`}
-                >
-                  Read Article
-                  <ArrowRight size={15} />
-                </Link>
               </div>
             </article>
           ))}

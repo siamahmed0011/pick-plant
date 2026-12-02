@@ -80,6 +80,12 @@ function nonEmptyString(value: unknown) {
 export function parseSSLCommerzEnvironment(
   environment: Record<string, string | undefined>,
 ): SSLCommerzConfiguration {
+  if (environment.ENABLE_SSLCOMMERZ_GATEWAY?.trim().toLowerCase() === "false") {
+    throw new SSLCommerzConfigurationError(
+      "SSLCommerz gateway is disabled by configuration.",
+    );
+  }
+
   const storeId = nonEmptyString(environment.SSLCOMMERZ_STORE_ID);
   const storePassword = nonEmptyString(environment.SSLCOMMERZ_STORE_PASSWORD);
   const sandboxValue = nonEmptyString(environment.SSLCOMMERZ_IS_SANDBOX);
@@ -563,6 +569,15 @@ export class SSLCommerzProvider implements PaymentProviderAdapter {
     const callbackUrl =
       options.returnUrl ||
       `${process.env.NEXT_PUBLIC_SITE_URL}/api/payments/sslcommerz/callback`;
+    const withOutcome = (outcome: "success" | "fail" | "cancel") => {
+      try {
+        const url = new URL(callbackUrl);
+        url.searchParams.set("outcome", outcome);
+        return url.toString();
+      } catch {
+        return callbackUrl;
+      }
+    };
     const ipnUrl = `${process.env.NEXT_PUBLIC_SITE_URL}/api/payments/sslcommerz/webhook`;
     const formData = new URLSearchParams({
       store_id: configuration.storeId,
@@ -570,9 +585,9 @@ export class SSLCommerzProvider implements PaymentProviderAdapter {
       total_amount: formatSSLCommerzBDTAmount(options.amount),
       currency,
       tran_id: transactionReference,
-      success_url: callbackUrl,
-      fail_url: callbackUrl,
-      cancel_url: callbackUrl,
+      success_url: withOutcome("success"),
+      fail_url: withOutcome("fail"),
+      cancel_url: withOutcome("cancel"),
       ipn_url: ipnUrl,
       value_a: options.orderNumber,
       cus_name: options.customerName,

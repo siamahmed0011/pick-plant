@@ -2,11 +2,12 @@
 
 import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useCart } from "@/providers/cart-provider";
 import {
   completeCheckoutSubmissionAction,
   placeOrderAction,
+  prepareCheckoutSubmissionAction,
 } from "@/app/(store)/checkout/actions";
 import { checkoutFormSchema, type CheckoutInput } from "@/lib/orders/order-validation";
 import { formatCurrency } from "@/lib/formatters";
@@ -24,7 +25,10 @@ import {
 import { requestOnlinePaymentRedirect } from "@/lib/payments/client-payment-initiation";
 import { PaymentRetryButton } from "@/components/payments/payment-retry-button";
 import { ManualPaymentSelector } from "./manual-payment-selector";
-import type { MobileBankingChannelId } from "@/config/payment-channels";
+import {
+  ONLINE_PAYMENT_GATEWAYS,
+  type MobileBankingChannelId,
+} from "@/config/payment-channels";
 
 type Props = {
   availableOnlineProviders: OnlinePaymentProvider[];
@@ -33,7 +37,20 @@ type Props = {
     name?: string | null;
     email?: string | null;
     phone?: string | null;
+    role?: string | null;
   } | null;
+};
+
+type PreviewQuote = {
+  district: string;
+  itemsKey: string;
+  couponCode: string | null;
+  subtotal: number;
+  shippingCost: number;
+  zoneName: string;
+  estimatedDeliveryText: string;
+  couponDiscount: number;
+  grandTotal: number;
 };
 
 type PendingOnlinePayment = {
@@ -50,8 +67,10 @@ export function CheckoutForm({
   initialUser,
 }: Props) {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { items, subtotal, clearCart, hydrated } = useCart();
   const submissionInFlight = useRef(false);
+  const idempotencyKeyRef = useRef<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submissionStage, setSubmissionStage] = useState<
     "placing" | "initiating"
@@ -60,10 +79,23 @@ export function CheckoutForm({
   useEffect(() => {
     router.prefetch("/checkout/success");
   }, [router]);
+
+  const gatewayErrorParam = searchParams.get("error");
+  const initialGatewayError =
+    gatewayErrorParam === "payment_cancelled"
+      ? "Payment was cancelled. You can retry or choose another payment method."
+      : gatewayErrorParam === "payment_failed"
+        ? "Payment did not complete. Please try again or choose another payment method."
+        : gatewayErrorParam === "payment_verification_failed"
+          ? "Payment verification failed. No charge was confirmed."
+          : gatewayErrorParam === "payment_pending_review"
+            ? "Your payment is awaiting confirmation. Please check your order history shortly."
+            : null;
+
   const [pendingPayment, setPendingPayment] =
     useState<PendingOnlinePayment | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(
-    authenticationError ?? null,
+    authenticationError ?? initialGatewayError ?? null,
   );
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
@@ -78,11 +110,13 @@ export function CheckoutForm({
   const [couponError, setCouponError] = useState<string | null>(null);
   const [couponSuccess, setCouponSuccess] = useState<string | null>(null);
 
-  // Form state
+  // Form state (never pre-fill from an admin session)
+  const safeInitialUser =
+    initialUser && initialUser.role !== "ADMIN" ? initialUser : null;
   const [formData, setFormData] = useState({
-    customerName: initialUser?.name || "",
-    customerEmail: initialUser?.email || "",
-    customerPhone: initialUser?.phone || "",
+    customerName: safeInitialUser?.name || "",
+    customerEmail: safeInitialUser?.email || "",
+    customerPhone: safeInitialUser?.phone || "",
     shippingAddressLine1: "",
     shippingAddressLine2: "",
     shippingCity: "Dhaka",
@@ -91,36 +125,140 @@ export function CheckoutForm({
     shippingPostalCode: "",
     paymentMethod: "COD",
     manualPaymentChannel: "bKash",
+    manualSenderNumber: "",
     manualTransactionRef: "",
     customerNote: "",
   });
 
-  // Dynamic Shipping Fee calculation derived from district location & subtotal
-  const isDhakaLocation = (formData.shippingDistrict || "Dhaka").toLowerCase().includes("dhaka");
-  const shippingTotal = isDhakaLocation ? (subtotal >= 2000 ? 0 : 60) : (subtotal >= 3500 ? 0 : 120);
-  const estimatedDeliveryText = isDhakaLocation ? "1-2 business days" : "3-5 business days";
-  const shippingZoneName = isDhakaLocation ? "Dhaka City" : "Outside Dhaka";
+  const [previewQuote, setPreviewQuote] = useState<PreviewQuote | null>(null);
 
-  const couponDiscount = appliedCoupon ? appliedCoupon.discountAmount : 0;
-  const grandTotal = Math.max(0, subtotal + shippingTotal - couponDiscount);
+  const itemsKey = items
+    .map((item) => `${item.productId}:${item.quantity}`)
+    .join("|");
+  const activeCouponCode = appliedCoupon?.code ?? null;
+
+  // Prepare an idempotency key per cart intent to guard against double-submits & network retries
+  useEffect(() => {
+    if (!hydrated || items.length === 0 || pendingPayment) return;
+    const newKey =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : null;
+    idempotencyKeyRef.current = newKey;
+    void prepareCheckoutSubmissionAction(newKey).then((res) => {
+      if (res.success && res.idempotencyKey) {
+        idempotencyKeyRef.current = res.idempotencyKey;
+      }
+    });
+  }, [hydrated, items.length, itemsKey, pendingPayment]);
+
+  // Keep shipping & coupon totals aligned with server pricing when district, items, or coupon change
+  useEffect(() => {
+    if (!hydrated || items.length === 0) return;
+
+    const controller = new AbortController();
+
+    fetch("/api/checkout/preview", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      signal: controller.signal,
+      body: JSON.stringify({
+        items: items.map((i) => ({ productId: i.productId, quantity: i.quantity })),
+        shippingDistrict: formData.shippingDistrict,
+        couponCode: activeCouponCode,
+      }),
+    })
+      .then(async (res) => {
+        const data = await res.json().catch(() => null);
+        if (!res.ok || !data || !data.shippingInfo) return;
+
+        setPreviewQuote({
+          district: formData.shippingDistrict,
+          itemsKey,
+          couponCode: activeCouponCode,
+          subtotal: typeof data.subtotal === "number" ? data.subtotal : subtotal,
+          shippingCost: Number(data.shippingInfo.shippingCost ?? 0),
+          zoneName: data.shippingInfo.zoneName || "Dhaka City",
+          estimatedDeliveryText: data.shippingInfo.estimatedDeliveryText || "",
+          couponDiscount: Number(data.couponDiscount ?? 0),
+          grandTotal: Number(data.grandTotal ?? 0),
+        });
+
+        if (activeCouponCode && data.couponInfo) {
+          setAppliedCoupon((prev) =>
+            prev && prev.code === data.couponInfo.code && prev.discountAmount !== data.couponDiscount
+              ? { ...prev, discountAmount: data.couponDiscount }
+              : prev
+          );
+        }
+      })
+      .catch((err) => {
+        if (err instanceof DOMException && err.name === "AbortError") return;
+      });
+
+    return () => controller.abort();
+  }, [hydrated, items, itemsKey, subtotal, formData.shippingDistrict, activeCouponCode]);
+
+  const activePreview =
+    previewQuote &&
+    previewQuote.district === formData.shippingDistrict &&
+    previewQuote.itemsKey === itemsKey &&
+    previewQuote.couponCode === activeCouponCode
+      ? previewQuote
+      : null;
+
+  // Dynamic Shipping Fee calculation derived from district location & subtotal
+  const normalizedDistrict = (formData.shippingDistrict || "Dhaka").trim().toLowerCase();
+  const isDhakaLocation = normalizedDistrict === "dhaka";
+  const displaySubtotal = activePreview ? activePreview.subtotal : subtotal;
+  const fallbackShippingTotal = isDhakaLocation
+    ? displaySubtotal >= 2000
+      ? 0
+      : 60
+    : displaySubtotal >= 3500
+      ? 0
+      : 120;
+  const shippingTotal = activePreview ? activePreview.shippingCost : fallbackShippingTotal;
+  const estimatedDeliveryText =
+    activePreview?.estimatedDeliveryText ||
+    (isDhakaLocation ? "1-2 business days" : "3-5 business days");
+  const shippingZoneName =
+    activePreview?.zoneName || (isDhakaLocation ? "Dhaka City" : "Outside Dhaka");
+
+  const couponDiscount = activePreview
+    ? activePreview.couponDiscount
+    : appliedCoupon
+      ? appliedCoupon.discountAmount
+      : 0;
+  const grandTotal = activePreview
+    ? activePreview.grandTotal
+    : Math.max(0, displaySubtotal + shippingTotal - couponDiscount);
 
   const handleChange = (
     e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>
   ) => {
     const { name, value } = e.target;
     setFormData((prev) => ({ ...prev, [name]: value }));
-    if (fieldErrors[name]) {
+    if (name === "paymentMethod" || fieldErrors[name]) {
       setFieldErrors((prev) => {
         const next = { ...prev };
         delete next[name];
+        if (name === "paymentMethod") {
+          delete next.manualSenderNumber;
+          delete next.manualTransactionRef;
+        }
         return next;
       });
     }
   };
 
-  const handleApplyCoupon = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!couponCodeInput.trim()) return;
+  const applyCoupon = async () => {
+    const normalizedCode = couponCodeInput.trim().toUpperCase();
+    if (!normalizedCode) {
+      setCouponError("Please enter a coupon code.");
+      setCouponSuccess(null);
+      return;
+    }
 
     setCouponLoading(true);
     setCouponError(null);
@@ -133,14 +271,15 @@ export function CheckoutForm({
         body: JSON.stringify({
           items: items.map((i) => ({ productId: i.productId, quantity: i.quantity })),
           shippingDistrict: formData.shippingDistrict,
-          couponCode: couponCodeInput.trim().toUpperCase(),
+          couponCode: normalizedCode,
+          customerEmail: formData.customerEmail.trim() || undefined,
         }),
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => null);
 
-      if (!res.ok || !data.couponInfo) {
-        throw new Error(data.error || "Invalid coupon code.");
+      if (!res.ok || !data?.couponInfo) {
+        throw new Error(data?.error || "Invalid coupon code.");
       }
 
       setAppliedCoupon({
@@ -148,12 +287,28 @@ export function CheckoutForm({
         name: data.couponInfo.name,
         discountAmount: data.couponDiscount,
       });
+      setPreviewQuote({
+        district: formData.shippingDistrict,
+        itemsKey,
+        couponCode: data.couponInfo.code,
+        subtotal: typeof data.subtotal === "number" ? data.subtotal : subtotal,
+        shippingCost: Number(data.shippingInfo?.shippingCost ?? shippingTotal),
+        zoneName: data.shippingInfo?.zoneName || shippingZoneName,
+        estimatedDeliveryText: data.shippingInfo?.estimatedDeliveryText || estimatedDeliveryText,
+        couponDiscount: Number(data.couponDiscount ?? 0),
+        grandTotal: Number(data.grandTotal ?? grandTotal),
+      });
       setCouponSuccess(`Coupon "${data.couponInfo.code}" applied! You saved ${formatCurrency(data.couponDiscount)}.`);
     } catch (err) {
       setCouponError(err instanceof Error ? err.message : "Coupon application failed.");
     } finally {
       setCouponLoading(false);
     }
+  };
+
+  const handleApplyCoupon = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await applyCoupon();
   };
 
   const handleRemoveCoupon = () => {
@@ -187,25 +342,14 @@ export function CheckoutForm({
       return;
     }
 
-    if (formData.paymentMethod === "MANUAL") {
-      const ref = formData.manualTransactionRef.trim();
-      if (!ref) {
-        setFieldErrors({ manualTransactionRef: "Please enter your Transaction ID or reference number." });
-        setErrorMessage("Please enter your Transaction ID or reference number for Send Money payment.");
-        return;
-      }
-      if (ref.length < 6 || !/^[A-Za-z0-9_-]{6,30}$/.test(ref)) {
-        setFieldErrors({ manualTransactionRef: "Transaction ID must be at least 6 alphanumeric characters (e.g. 9B87A6C5)." });
-        setErrorMessage("Transaction ID must be at least 6 alphanumeric characters (e.g. 9B87A6C5).");
-        return;
-      }
-    }
-
+    const isManual = formData.paymentMethod === "MANUAL";
     const payload: CheckoutInput = {
       ...formData,
-      manualPaymentChannel: formData.paymentMethod === "MANUAL" ? formData.manualPaymentChannel : undefined,
-      manualTransactionRef: formData.paymentMethod === "MANUAL" ? formData.manualTransactionRef : undefined,
+      manualPaymentChannel: isManual ? formData.manualPaymentChannel : undefined,
+      manualSenderNumber: isManual ? formData.manualSenderNumber : undefined,
+      manualTransactionRef: isManual ? formData.manualTransactionRef : undefined,
       couponCode: appliedCoupon ? appliedCoupon.code : null,
+      idempotencyKey: idempotencyKeyRef.current ?? undefined,
       items: items.map((item) => ({
         productId: item.productId,
         quantity: item.quantity,
@@ -216,11 +360,13 @@ export function CheckoutForm({
     if (!parsed.success) {
       const errors: Record<string, string> = {};
       parsed.error.issues.forEach((err) => {
-        if (err.path[0]) {
-          errors[String(err.path[0])] = err.message;
+        const field = err.path[0];
+        if (field && !errors[String(field)]) {
+          errors[String(field)] = err.message;
         }
       });
       setFieldErrors(errors);
+      setErrorMessage(parsed.error.issues[0]?.message || "Please review the highlighted fields.");
       return;
     }
 
@@ -326,7 +472,7 @@ export function CheckoutForm({
   }
 
   return (
-    <form onSubmit={handleSubmit} className="grid gap-8 lg:grid-cols-12">
+    <form onSubmit={handleSubmit} noValidate className="grid gap-8 lg:grid-cols-12">
       {/* Left Column - Delivery & Customer Information */}
       <div className="space-y-6 lg:col-span-7">
         {errorMessage && (
@@ -336,7 +482,7 @@ export function CheckoutForm({
           </div>
         )}
 
-        <Card className="p-6">
+        <Card className="p-4 sm:p-6">
           <h2 className="flex items-center gap-2 text-xl font-bold text-[var(--primary)]">
             <Truck className="size-5" /> Customer & Shipping Information
           </h2>
@@ -436,6 +582,9 @@ export function CheckoutForm({
                 placeholder="Dhaka"
                 required
               />
+              {fieldErrors.shippingCity && (
+                <p className="mt-1 text-xs text-red-600">{fieldErrors.shippingCity}</p>
+              )}
             </div>
 
             <div>
@@ -447,7 +596,7 @@ export function CheckoutForm({
                 name="shippingDistrict"
                 value={formData.shippingDistrict}
                 onChange={handleChange}
-                className="w-full rounded-xl border border-stone-200 px-3.5 py-2.5 text-sm focus:border-[var(--primary)] focus:outline-none"
+                className="h-11 w-full rounded-xl border border-stone-200 bg-white px-3.5 text-sm focus:border-[var(--primary)] focus:outline-none"
               >
                 <option value="Dhaka">Dhaka</option>
                 <option value="Chittagong">Chittagong</option>
@@ -462,6 +611,9 @@ export function CheckoutForm({
                 <option value="Narayanganj">Narayanganj</option>
                 <option value="Outside Dhaka">Other District (Outside Dhaka)</option>
               </select>
+              {fieldErrors.shippingDistrict && (
+                <p className="mt-1 text-xs text-red-600">{fieldErrors.shippingDistrict}</p>
+              )}
             </div>
 
             <div>
@@ -493,7 +645,7 @@ export function CheckoutForm({
         </Card>
 
         {/* Payment Methods */}
-        <Card className="p-6">
+        <Card className="p-4 sm:p-6">
           <h2 className="flex items-center gap-2 text-xl font-bold text-[var(--primary)]">
             <CreditCard className="size-5" /> Payment Method
           </h2>
@@ -539,6 +691,17 @@ export function CheckoutForm({
                 onSelectChannel={(ch) =>
                   setFormData((prev) => ({ ...prev, manualPaymentChannel: ch }))
                 }
+                senderNumber={formData.manualSenderNumber}
+                onChangeSenderNumber={(val) => {
+                  setFormData((prev) => ({ ...prev, manualSenderNumber: val }));
+                  if (fieldErrors.manualSenderNumber) {
+                    setFieldErrors((prev) => {
+                      const next = { ...prev };
+                      delete next.manualSenderNumber;
+                      return next;
+                    });
+                  }
+                }}
                 transactionRef={formData.manualTransactionRef}
                 onChangeTransactionRef={(val) => {
                   setFormData((prev) => ({ ...prev, manualTransactionRef: val }));
@@ -551,51 +714,33 @@ export function CheckoutForm({
                   }
                 }}
                 grandTotal={grandTotal}
+                senderError={fieldErrors.manualSenderNumber}
                 error={fieldErrors.manualTransactionRef}
               />
             )}
 
-            {availableOnlineProviders.includes(PaymentProvider.STRIPE) && (
-              <label className="flex items-center gap-3 rounded-xl border p-4 cursor-pointer hover:bg-[var(--muted-surface)] transition">
-                <input
-                  type="radio"
-                  name="paymentMethod"
-                  value="STRIPE"
-                  checked={formData.paymentMethod === "STRIPE"}
-                  onChange={handleChange}
-                  className="size-4 text-[var(--primary)]"
-                />
-                <div>
-                  <p className="font-bold">Credit / Debit Card (Stripe)</p>
-                  <p className="text-xs text-[var(--muted)]">
-                    Continue to Stripe Checkout after placing your order
-                  </p>
-                </div>
-              </label>
-            )}
-
-            {availableOnlineProviders.includes(
-              PaymentProvider.SSLCOMMERZ,
-            ) && (
-              <label className="flex items-center gap-3 rounded-xl border p-4 cursor-pointer hover:bg-[var(--muted-surface)] transition">
-                <input
-                  type="radio"
-                  name="paymentMethod"
-                  value="SSLCOMMERZ"
-                  checked={formData.paymentMethod === "SSLCOMMERZ"}
-                  onChange={handleChange}
-                  className="size-4 text-[var(--primary)]"
-                />
-                <div>
-                  <p className="font-bold">
-                    Card / Mobile Banking (SSLCommerz)
-                  </p>
-                  <p className="text-xs text-[var(--muted)]">
-                    Continue to the secure SSLCommerz gateway after ordering
-                  </p>
-                </div>
-              </label>
-            )}
+            {availableOnlineProviders.map((provider) => {
+              const gateway = ONLINE_PAYMENT_GATEWAYS[provider];
+              return (
+                <label
+                  key={provider}
+                  className="flex items-center gap-3 rounded-xl border p-4 cursor-pointer hover:bg-[var(--muted-surface)] transition"
+                >
+                  <input
+                    type="radio"
+                    name="paymentMethod"
+                    value={provider}
+                    checked={formData.paymentMethod === provider}
+                    onChange={handleChange}
+                    className="size-4 text-[var(--primary)]"
+                  />
+                  <div>
+                    <p className="font-bold">{gateway.label}</p>
+                    <p className="text-xs text-[var(--muted)]">{gateway.description}</p>
+                  </div>
+                </label>
+              );
+            })}
           </div>
 
           <div className="mt-5">
@@ -616,19 +761,21 @@ export function CheckoutForm({
 
       {/* Right Column - Order Summary & Coupon Input */}
       <div className="space-y-6 lg:col-span-5">
-        <Card className="p-6 sticky top-24 space-y-6">
+        <Card className="p-4 sm:p-6 sticky top-24 space-y-6">
           <h2 className="text-xl font-bold text-[var(--primary)] border-b pb-4">Order Summary</h2>
 
           {/* Coupon Code Form */}
           <div className="space-y-2">
-            <label className="block text-xs font-semibold text-stone-700">Have a Promo Coupon?</label>
+            <label htmlFor="couponCode" className="block text-xs font-semibold text-stone-700">
+              Have a Promo Coupon?
+            </label>
             {appliedCoupon ? (
               <div className="flex items-center justify-between rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-xs text-emerald-800">
                 <div className="flex items-center gap-2">
                   <CheckCircle2 size={16} className="text-emerald-600" />
                   <div>
                     <p className="font-bold font-mono">{appliedCoupon.code}</p>
-                    <p className="text-[11px] text-emerald-600">Saved {formatCurrency(appliedCoupon.discountAmount)}</p>
+                    <p className="text-[11px] text-emerald-600">Saved {formatCurrency(couponDiscount)}</p>
                   </div>
                 </div>
                 <button
@@ -640,28 +787,54 @@ export function CheckoutForm({
                 </button>
               </div>
             ) : (
-              <div className="flex gap-2">
+              <div className="flex items-center gap-2">
                 <Input
+                  id="couponCode"
                   placeholder="Enter Coupon Code (e.g. SUMMER20)"
                   value={couponCodeInput}
-                  onChange={(e) => setCouponCodeInput(e.target.value.toUpperCase())}
+                  onChange={(e) => {
+                    setCouponCodeInput(e.target.value.toUpperCase());
+                    if (couponError) setCouponError(null);
+                    if (couponSuccess) setCouponSuccess(null);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      void applyCoupon();
+                    }
+                  }}
                   className="uppercase font-mono text-xs"
                 />
                 <Button
                   type="button"
                   onClick={handleApplyCoupon}
-                  disabled={couponLoading || !couponCodeInput.trim()}
+                  disabled={couponLoading || couponCodeInput.trim().length === 0}
                   variant="outline"
                   size="sm"
-                  className="shrink-0"
+                  className="h-11 shrink-0 px-4"
                 >
-                  {couponLoading ? <Loader2 size={14} className="animate-spin" /> : "Apply"}
+                  {couponLoading ? (
+                    <>
+                      <Loader2 size={14} className="animate-spin" />
+                      <span>Applying</span>
+                    </>
+                  ) : (
+                    "Apply"
+                  )}
                 </Button>
               </div>
             )}
 
-            {couponError && <p className="text-xs text-red-600 font-medium">{couponError}</p>}
-            {couponSuccess && <p className="text-xs text-emerald-600 font-medium">{couponSuccess}</p>}
+            {couponError && (
+              <p role="alert" className="text-xs text-red-600 font-medium">
+                {couponError}
+              </p>
+            )}
+            {couponSuccess && (
+              <p role="status" className="text-xs text-emerald-600 font-medium">
+                {couponSuccess}
+              </p>
+            )}
           </div>
 
           <ul className="divide-y max-h-72 overflow-y-auto pr-1">
@@ -691,7 +864,7 @@ export function CheckoutForm({
           <div className="border-t pt-4 space-y-2.5 text-sm">
             <div className="flex justify-between text-[var(--muted)]">
               <span>Subtotal</span>
-              <span className="font-semibold text-black">{formatCurrency(subtotal)}</span>
+              <span className="font-semibold text-black">{formatCurrency(displaySubtotal)}</span>
             </div>
 
             {appliedCoupon && (
@@ -751,6 +924,7 @@ export function CheckoutForm({
             variant="primary"
             size="lg"
             className="w-full mt-6"
+            aria-busy={isSubmitting}
             disabled={
               isSubmitting ||
               Boolean(pendingPayment) ||

@@ -65,9 +65,12 @@ function PaymentStatusBadge({ status }: { status: PaymentStatus }) {
   switch (status) {
     case PaymentStatus.PAID:
       return <Badge className="bg-emerald-100 text-emerald-800">Paid</Badge>;
+    case PaymentStatus.PENDING_VERIFICATION:
+      return <Badge className="bg-amber-100 text-amber-800">Pending Verification</Badge>;
     case PaymentStatus.PENDING:
+      return <Badge className="bg-amber-100 text-amber-800">Pending</Badge>;
     case PaymentStatus.UNPAID:
-      return <Badge className="bg-amber-100 text-amber-800">Unpaid</Badge>;
+      return <Badge className="bg-stone-100 text-stone-700">Unpaid</Badge>;
     case PaymentStatus.FAILED:
       return <Badge className="bg-red-100 text-red-800">Failed</Badge>;
     case PaymentStatus.REFUNDED:

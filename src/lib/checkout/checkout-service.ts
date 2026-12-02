@@ -26,8 +26,16 @@ export async function getCheckoutPreview(options: CheckoutPreviewOptions) {
     throw new CheckoutPreviewError("Your cart is empty.");
   }
 
-  // 1. Revalidate live DB product prices & stock
-  const productIds = options.items.map((i) => i.productId);
+  // 1. Consolidate quantities by productId and revalidate live DB prices & stock
+  const aggregatedQuantities = new Map<string, number>();
+  for (const itemInput of options.items) {
+    aggregatedQuantities.set(
+      itemInput.productId,
+      (aggregatedQuantities.get(itemInput.productId) ?? 0) + itemInput.quantity,
+    );
+  }
+
+  const productIds = Array.from(aggregatedQuantities.keys());
   const products = await prisma.product.findMany({
     where: { id: { in: productIds } },
     include: {
@@ -36,7 +44,7 @@ export async function getCheckoutPreview(options: CheckoutPreviewOptions) {
     },
   });
 
-  if (products.length !== options.items.length) {
+  if (products.length !== productIds.length) {
     throw new CheckoutPreviewError("One or more items in your cart are no longer available.");
   }
 
@@ -45,22 +53,22 @@ export async function getCheckoutPreview(options: CheckoutPreviewOptions) {
   let subtotal = 0;
   const itemsPreview = [];
 
-  for (const itemInput of options.items) {
-    const product = productMap.get(itemInput.productId);
+  for (const [productId, quantity] of aggregatedQuantities.entries()) {
+    const product = productMap.get(productId);
     if (!product) {
       throw new CheckoutPreviewError("Product not found.");
     }
     if (product.status !== ProductStatus.ACTIVE) {
       throw new CheckoutPreviewError(`"${product.name}" is not available for purchase.`);
     }
-    if (product.stockQuantity < itemInput.quantity) {
+    if (product.stockQuantity < quantity) {
       throw new CheckoutPreviewError(
         `Insufficient stock for "${product.name}". Only ${product.stockQuantity} remaining.`
       );
     }
 
     const price = Number(product.price);
-    const lineTotal = price * itemInput.quantity;
+    const lineTotal = price * quantity;
     subtotal += lineTotal;
 
     itemsPreview.push({
@@ -69,7 +77,7 @@ export async function getCheckoutPreview(options: CheckoutPreviewOptions) {
       sku: product.sku,
       image: product.images[0]?.url || product.images[0]?.secureUrl || null,
       price,
-      quantity: itemInput.quantity,
+      quantity,
       lineTotal,
       categoryId: product.category.id,
     });

@@ -28,9 +28,12 @@ export function PaymentStatusBadge({ status }: { status: PaymentStatus | string 
   switch (status) {
     case PaymentStatus.PAID:
       return <Badge className="bg-emerald-50 text-emerald-800 border-emerald-200/80 font-medium">Paid</Badge>;
+    case PaymentStatus.PENDING_VERIFICATION:
+      return <Badge className="bg-amber-50 text-amber-800 border-amber-200/80 font-medium">Pending Verification</Badge>;
     case PaymentStatus.PENDING:
+      return <Badge className="bg-amber-50 text-amber-800 border-amber-200/80 font-medium">Pending</Badge>;
     case PaymentStatus.UNPAID:
-      return <Badge className="bg-amber-50 text-amber-800 border-amber-200/80 font-medium">Unpaid</Badge>;
+      return <Badge className="bg-stone-100 text-stone-700 border-stone-200 font-medium">Unpaid</Badge>;
     case PaymentStatus.FAILED:
       return <Badge className="bg-red-50 text-red-800 border-red-200/80 font-medium">Failed</Badge>;
     case PaymentStatus.REFUNDED:
